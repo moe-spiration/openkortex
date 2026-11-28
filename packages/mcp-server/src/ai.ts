@@ -24,6 +24,8 @@ import {
 import {
   connectorForType,
   isConnectorEnabled,
+  isSensitive,
+  loadSensitiveSets,
   placementDecision,
   placementOf,
   subscribeUserSettings,
@@ -88,7 +90,9 @@ const parseVector = (v: unknown): number[] | null => {
 
 /**
  * Gates in front of the organizer, the same as the web ingest route and md-sync: the item's
- * connector must be on (user_settings.enabled_connectors) and the daily AI budget not used up.
+ * connector must be on (user_settings.enabled_connectors), the item must not lie in a sensitive
+ * folder or carry a sensitive tag (no model call, no embeddings; a failed lookup throws, so the
+ * item stays saved without AI work) and the daily AI budget must not be used up.
  * `threshold` is user_settings.auto_place_threshold: below it the organizer's folder is only
  * proposed (metadata.placement.folder_path), the item stays where it was saved.
  */
@@ -113,6 +117,8 @@ export function createSupabaseEnrichGate(opts: {
       const connector = connectorForType(item.type);
       if (!isConnectorEnabled(connector, data?.enabled_connectors))
         return { skip: t("connector {connector} is switched off (Settings > Connectors)", { connector: String(connector) }) };
+      if (isSensitive(item, await loadSensitiveSets(opts.client, opts.userId)))
+        return { skip: t("the entry is in a sensitive folder or has a sensitive tag; it is saved without AI enrichment") };
       const budget = await opts.ledger?.status();
       if (budget?.exceeded) {
         process.stderr.write(
@@ -404,7 +410,7 @@ export async function createAiForUser(
   const wiring = wire(metered, want, notes, env, opts.vectorSearch, () => live.ensureFresh(), {
     gate,
   });
-  if (want.organizer) notes.push("organizer gates: connectors, daily AI budget, auto-place threshold");
+  if (want.organizer) notes.push("organizer gates: connectors, sensitive folders and tags, daily AI budget, auto-place threshold");
   wiring.close = () => live.close();
   return wiring;
 }

@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readDropzoneConfig } from "../src/config";
-import { Dropzone } from "../src/dropzone";
+import { Dropzone, type DropzoneFiler } from "../src/dropzone";
 import { exists } from "../src/fs-utils";
 import { InMemoryDropzoneStore } from "../src/remote/dropzone-memory";
 import { DROPZONE_FOLDER } from "../src/vault-layout";
@@ -143,6 +143,85 @@ describe("dropzone", () => {
     later = false;
     await vi.waitFor(() => expect(zone.stats.processed).toBe(1), wait);
     expect(zone.stats.failed).toBe(0);
+  });
+});
+
+describe("dropzone with the filing assistant", () => {
+  let vault: string;
+  let store: InMemoryDropzoneStore;
+  let zone: Dropzone;
+  const wait = { timeout: 10_000, interval: 50 };
+  const drop = (rel: string) => path.join(vault, DROPZONE_FOLDER, rel);
+  const calls: string[] = [];
+  const pending = new Set<string>();
+  let answer: "adopt" | "duplicate" = "duplicate";
+  const filer: DropzoneFiler = {
+    isPending: (hash) => pending.has(hash),
+    handedOver: async (file, itemId) => {
+      pending.add(file.hash);
+      calls.push(`handed:${file.rel}:${itemId.length}`);
+    },
+    duplicateOf: async (file) => {
+      calls.push(`dup?:${file.name}`);
+      return answer;
+    },
+    keptDuplicate: async (_id, rel, name) => {
+      calls.push(`kept:${rel}:${name}`);
+    },
+    duplicatesDir: () => "Doppelt",
+  };
+
+  beforeEach(async () => {
+    vault = await makeTempVault();
+    store = new InMemoryDropzoneStore();
+    calls.length = 0;
+    pending.clear();
+    answer = "duplicate";
+    zone = await new Dropzone({ vaultPath: vault, store, stabilityMs: 100, retryDelayMs: 0, filer }).start();
+  });
+  afterEach(async () => {
+    await zone?.stop();
+    await rm(vault, { recursive: true, force: true });
+  });
+
+  it("leaves a new file in place for the keeper and hands it over once", async () => {
+    await writeFile(drop("scan.pdf"), "%PDF scan");
+    await vi.waitFor(() => expect(zone.stats.processed).toBe(1), wait);
+    expect(calls).toEqual(["handed:00_Inbox/Dropzone/scan.pdf:36"]);
+    expect(await exists(drop("scan.pdf"))).toBe(true);
+    expect(await exists(drop(".processed"))).toBe(false);
+    await zone.stop();
+    zone = await new Dropzone({ vaultPath: vault, store, stabilityMs: 100, retryDelayMs: 0, filer }).start();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(store.calls).toBe(1);
+  });
+
+  it("puts a copy Kortex has already into Doppelt/ and tells the keeper; never re-reads Doppelt/", async () => {
+    await writeFile(drop("a.pdf"), "same");
+    await vi.waitFor(() => expect(zone.stats.processed).toBe(1), wait);
+    pending.clear(); // filed by the keeper meanwhile
+    await rm(drop("a.pdf"));
+    await writeFile(drop("b.pdf"), "same");
+    await vi.waitFor(() => expect(zone.stats.duplicates).toBe(1), wait);
+    expect(calls).toContain("dup?:b.pdf");
+    expect(calls).toContain("kept:00_Inbox/Dropzone/Doppelt/b.pdf:b.pdf");
+    expect(await readFile(drop("Doppelt/b.pdf"), "utf8")).toBe("same");
+    await zone.stop();
+    zone = await new Dropzone({ vaultPath: vault, store, stabilityMs: 100, retryDelayMs: 0, filer }).start();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(store.calls).toBe(2);
+  });
+
+  it("an entry without an original adopts the dropped file (it stays for the keeper)", async () => {
+    await writeFile(drop("a.pdf"), "bytes");
+    await vi.waitFor(() => expect(zone.stats.processed).toBe(1), wait);
+    pending.clear();
+    answer = "adopt";
+    await writeFile(drop("again.pdf"), "bytes");
+    await vi.waitFor(() => expect(calls).toContain("dup?:again.pdf"), wait);
+    await vi.waitFor(() => expect(zone.stats.processed).toBe(2), wait);
+    expect(await exists(drop("again.pdf"))).toBe(true);
+    expect(await exists(drop("Doppelt"))).toBe(false);
   });
 });
 

@@ -229,7 +229,7 @@ describe("discovery", () => {
       expect(await res.json()).toEqual({
         resource: `${s.base}/mcp`,
         authorization_servers: [s.base],
-        scopes_supported: ["kortex", "offline_access"],
+        scopes_supported: ["kortex", "offline_access", "read", "write", "sections", "receipts", "twin"],
         bearer_methods_supported: ["header"],
         resource_name: "Kortex Second Brain",
       });
@@ -362,6 +362,27 @@ describe("authorization endpoint", () => {
     expect(g.loc.searchParams.get("state")).toBe("st-123");
     expect(g.loc.searchParams.get("iss")).toBe(s.base);
     expect(g.code.split(".")).toHaveLength(3);
+  });
+
+  it("grants the twin only with its own tick, and the old scope keeps everything but the twin", async () => {
+    const reg = await register();
+    const grant = async (scope: string, tick: boolean) => {
+      const { verifier, challenge } = pkce();
+      const c = await consent(authorizeUrl(reg.body.client_id, challenge, { scope }));
+      expect(c.html).toContain(scope.includes("twin") ? 'name="allow_twin"' : "");
+      const res = await fetch(`${s.base}/oauth/authorize`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ request: c.request!, decision: "approve", ...MOE_LOGIN, ...(tick ? { allow_twin: "on" } : {}) }),
+      });
+      const code = new URL(res.headers.get("location")!).searchParams.get("code")!;
+      const tok = await token({ grant_type: "authorization_code", code, redirect_uri: LOOPBACK, client_id: reg.body.client_id, code_verifier: verifier, resource: s.cfg.resource });
+      return String((await tok.json()).scope ?? "").split(" ").sort();
+    };
+    expect(await grant("read twin", false)).toEqual(["read"]);
+    expect(await grant("read twin", true)).toEqual(["read", "twin"]);
+    expect(await grant("kortex offline_access", true)).toEqual(["kortex", "offline_access"]);
   });
 
   it("re-shows the page with 401 on a wrong password and never issues a code", async () => {

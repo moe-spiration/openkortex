@@ -10,11 +10,14 @@ import {
   DOMAIN_OBJECT_TYPES,
   metadataFields as metadataFieldNames,
   normalizeTimeframe,
+  originalOf,
+  parseSourceRef,
   typeStatuses,
   validateTypeMetadata,
   type KnowledgeItemType,
 } from "@kortex/db";
-import { AGENTS_GUIDE_ID, AGENTS_GUIDE_URI, renderAgentsDocument } from "./agents-guide";
+import { ALL_PLUGINS, DECISION_SECTIONS, DECISION_TYPE, VIEW_IDS, decisionDefaults, decisionMarkdown, isPluginEnabled, isViewId, parsePluginsState, resolveAll, sectionRanges, type KortexPlugin } from "@kortex/plugins";
+import { AGENTS_GUIDE_ID, AGENTS_GUIDE_URI, type FolderCount, renderAgentsDocument } from "./agents-guide";
 import { OBJECT_FIELDS, validateObjectMetadata } from "./objects";
 import {
   READ_STATUSES,
@@ -40,7 +43,12 @@ import {
   normalizeTags,
   slugify,
 } from "./util";
-import { brand } from "@kortex/i18n";
+import { brand, getLocale } from "@kortex/i18n";
+import { RECEIPT_SCOPE_TYPES, ScopeGuard, type McpScope } from "./scopes";
+import { renderView, renderViewsSection } from "./views";
+
+/** True when the Markdown already has the review section of a decision (either language). */
+const hasReviewSection = (md: string) => sectionRanges(DECISION_SECTIONS, md.split("\n")).length > 0;
 
 export interface ToolContext {
   repo: BrainRepository;
@@ -57,6 +65,11 @@ export interface ToolContext {
    * context in it; unset keeps the process-wide language (stdio: set once at start-up).
    */
   locale?: Locale;
+  /**
+   * MCP scopes of the caller (./scopes.ts). Unset (stdio, local bearer token) = every scope except twin,
+   * which is what every token could do before scopes existed.
+   */
+  scopes?: ReadonlySet<McpScope>;
 }
 
 export const AI_MEMORIES_FOLDER = "40_AI_Memories";
@@ -140,20 +153,62 @@ const tagList = z
   .max(20)
   .describe('Lowercase tags; hierarchical with "/" (e.g. "ai/mcp"). A leading "#" is stripped.');
 
-/** The agents guide with the user's live folder index (guide only if the index fails). */
-export async function agentsDocument(repo: BrainRepository): Promise<string> {
-  let folders = null;
-  try {
-    folders = (await repo.folderIndex?.()) ?? null;
-  } catch (e) {
-    console.error("[kortex-mcp] folder index failed:", errorMessage(e));
+/**
+ * The agents guide with the user's live folder index (guide only if the index fails). The index is
+ * the user's data: only a caller with `read` gets it, without the twin folders unless it has `twin`;
+ * anyone else gets the static guide.
+ */
+export async function agentsDocument(repo: BrainRepository, guard: ScopeGuard = new ScopeGuard()): Promise<string> {
+  let folders: FolderCount[] | null = null;
+  if (guard.has("read")) {
+    try {
+      folders = (await repo.folderIndex?.())?.filter((f) => guard.canSeeFolder(f.folder_path)) ?? null;
+    } catch (e) {
+      console.error("[kortex-mcp] folder index failed:", errorMessage(e));
+    }
   }
-  return renderAgentsDocument(folders, { indexTitle: "Folder index (live)" });
+  let plugins: KortexPlugin[] | undefined;
+  try {
+    const state = parsePluginsState(repo.pluginsState ? await repo.pluginsState() : {});
+    plugins = resolveAll(state).filter((r) => r.enabled).map((r) => r.plugin);
+  } catch (e) {
+    console.error("[kortex-mcp] plugin state failed:", errorMessage(e));
+  }
+  return renderAgentsDocument(folders, {
+    indexTitle: "Folder index (live)",
+    ...(plugins ? { plugins } : {}),
+    views: renderViewsSection(plugins ?? []),
+  });
 }
 
 export function registerTools(server: McpServer, ctx: ToolContext): void {
   const { repo, embedder } = ctx;
   const now = ctx.now ?? (() => new Date());
+  const guard = new ScopeGuard(ctx.scopes);
+  /** File memory hits, while the plugin is on (it needs the connector local-folders). */
+  const searchFiles = async (
+    query: string,
+    embedding: number[] | null,
+    args: { source?: string; year?: number; tier?: number; limit?: number },
+  ) => {
+    if (!repo.searchFiles) return [];
+    try {
+      const state = parsePluginsState(repo.pluginsState ? await repo.pluginsState() : {});
+      if (!isPluginEnabled("file-memory", state)) return [];
+      return await repo.searchFiles({
+        query,
+        embedding,
+        embeddingModel: embedding ? (embedder?.modelKey ?? null) : null,
+        source: args.source,
+        year: args.year,
+        tier: args.tier,
+        limit: Math.min(args.limit ?? 10, 20),
+      });
+    } catch (e) {
+      console.error("[kortex-mcp] file search failed:", errorMessage(e));
+      return [];
+    }
+  };
 
   server.registerResource(
     "agents-guide",
@@ -166,7 +221,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       mimeType: "text/markdown",
     },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: "text/markdown", text: await agentsDocument(repo) }],
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: await agentsDocument(repo, guard) }],
     }),
   );
 
@@ -182,6 +237,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         "Without a query the newest items matching the filters are listed (e.g. all books with status want_to_read). " +
         `Reading queue: unread true lists clippings and documents (${READING_TYPES.join(", ")} unless type/types say otherwise) the user has not read or skipped and that are not snoozed; with a query (e.g. today's goals and projects) they are ranked by it, and each hit carries its summary. Mark them with brain_organize set_read_status. ` +
         "Before saving something the user refers to (a book, film, person, product), search for it first and update the hit with brain_save_item(id) instead of creating a duplicate. " +
+        "File memory (when the user connected local folders): `files` lists matching files of the user's PC folders with their source reference (e.g. onedrive:Dokumente/Police.pdf; the file stays there), kind and description; source, year and tier filter them. A file with entry_id became an entry: read that with brain_get_item. " +
         `Where things live (folders, types, routing rules, folder index): brain_get_item with id "${AGENTS_GUIDE_ID}".`,
       inputSchema: {
         query: z
@@ -230,6 +286,19 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
           .describe(
             "Reading queue: only unread, not snoozed clippings/documents (metadata.read_status not read or skipped).",
           ),
+        source: z
+          .string()
+          .regex(/^[a-z][a-z0-9_-]{1,31}$/)
+          .optional()
+          .describe('File memory: only files of this source folder, e.g. "onedrive" (see the source refs in `files`).'),
+        year: z.number().int().min(1900).max(2200).optional().describe("File memory: only files dated in this year."),
+        tier: z
+          .number()
+          .int()
+          .min(1)
+          .max(3)
+          .optional()
+          .describe("File memory: at least this index tier (1 name and date, 2 full text, 3 also OCR and a description)."),
         limit: z
           .number()
           .int()
@@ -241,6 +310,18 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     guarded("brain_search", async (args) => {
+      guard.need("brain_search", "read", "receipts");
+      // The receipts scope only ever sees receipts and cases.
+      let scopedTypes = false;
+      if (guard.receiptsOnly) {
+        const asked = [...(args.type ? [args.type] : []), ...(args.types ?? [])];
+        const outside = asked.filter((t) => !(RECEIPT_SCOPE_TYPES as readonly string[]).includes(t));
+        if (outside.length) throw new BrainError(`This token may only search ${RECEIPT_SCOPE_TYPES.join(" and ")} (MCP scope "receipts"), not ${outside.join(", ")}.`);
+        if (!asked.length) {
+          args = { ...args, types: [...RECEIPT_SCOPE_TYPES] };
+          scopedTypes = true;
+        }
+      }
       const query = args.query?.trim() ?? "";
       const metadata = {
         ...args.metadata,
@@ -254,9 +335,10 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         !!args.tags?.length ||
         !!args.remind_due_by ||
         !!args.unread;
-      if (!query && !hasFilter)
+      const fileFilter = !!args.source || !!args.year || !!args.tier;
+      if (!query && !hasFilter && !fileFilter)
         throw new BrainError(
-          "Give a query or at least one filter (type, status, metadata, folder_path, tags, remind_due_by, unread)",
+          "Give a query or at least one filter (type, status, metadata, folder_path, tags, remind_due_by, unread, source, year, tier)",
         );
       const readingDefault = args.unread && !args.type && !args.types?.length;
       let embedding: number[] | null = null;
@@ -270,7 +352,9 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
           );
         }
       }
-      const results = await repo.search({
+      // Only file filters: the files alone (an item search without a filter would list everything).
+      const itemsWanted = !!query || hasFilter;
+      const results = !itemsWanted ? [] : await repo.search({
         query,
         embedding,
         embeddingModel: embedding ? (embedder?.modelKey ?? null) : null,
@@ -286,7 +370,11 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         limit: args.limit ?? 10,
       });
       const mode = !query ? "filter" : embedding ? "hybrid" : "fulltext";
-      return ok({ mode, count: results.length, results });
+      const shown = results.filter((r) => guard.canSee(r));
+      // Files next to the entries for a plain query (or file filters); the scope decides which (canSeeFile).
+      const filesWanted = !hasFilter || scopedTypes || fileFilter;
+      const files = filesWanted ? (await searchFiles(query, embedding, args)).filter((f) => guard.canSeeFile(f)) : [];
+      return ok({ mode, count: shown.length, results: shown, ...(files.length || fileFilter ? { files } : {}) });
     }),
   );
 
@@ -296,13 +384,15 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       title: "Read an item",
       description:
         "Fetch one knowledge item by id with its full Markdown content, metadata, tags and folder. " +
+        "An item with a file (PDF, image, audio) also returns `original`: its source-relative reference (e.g. vault:60_Documents/....pdf) next to the entry in the user's folder. " +
         "Set include_highlights to also get the user's highlights and annotations on it. " +
         `id "${AGENTS_GUIDE_ID}" returns the agents guide instead: vault structure, routing rules, domain objects, ` +
-        `tool examples and the user's live folder index (also the resource ${AGENTS_GUIDE_URI}). Read it once before saving or organizing.`,
+        `tool examples and the user's live folder index (also the resource ${AGENTS_GUIDE_URI}). Read it once before saving or organizing. ` +
+        `The ids ${VIEW_IDS.map((v) => `"${v}"`).join(", ")} return read-only views (today, topics, digital twin) where the agents guide lists them.`,
       inputSchema: {
         id: z
-          .union([z.uuid(), z.literal(AGENTS_GUIDE_ID)])
-          .describe(`Item id (from brain_search or brain_save_item), or "${AGENTS_GUIDE_ID}".`),
+          .union([z.uuid(), z.literal(AGENTS_GUIDE_ID), z.enum(VIEW_IDS)])
+          .describe(`Item id (from brain_search or brain_save_item), "${AGENTS_GUIDE_ID}", or a view (${VIEW_IDS.join(", ")}).`),
         include_highlights: z
           .boolean()
           .optional()
@@ -317,14 +407,21 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
             id: AGENTS_GUIDE_ID,
             title: brand("Kortex agents guide"),
             uri: AGENTS_GUIDE_URI,
-            content_md: await agentsDocument(repo),
+            content_md: await agentsDocument(repo, guard),
           },
         });
       }
+      if (isViewId(args.id)) {
+        // Views: read (twin.md also twin, see ./views.ts); anything not allowed looks like a missing item.
+        return ok({ item: { id: args.id, title: args.id, view: true, content_md: await renderView(args.id, repo, guard, now()) } });
+      }
+      guard.need("brain_get_item", "read", "receipts");
       const item = await repo.getItem(args.id);
-      if (!item) throw notFound("Item", args.id);
+      // An item outside the token's scopes looks like a missing one.
+      if (!item || !guard.canSee(item)) throw notFound("Item", args.id);
       const highlights = args.include_highlights ? await repo.getHighlights(item.id) : undefined;
-      return ok({ item, ...(highlights && { highlights }) });
+      const original = originalSummary(item.metadata);
+      return ok({ item, ...(original && { original }), ...(highlights && { highlights }) });
     }),
   );
 
@@ -402,12 +499,20 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       },
     },
     guarded("brain_save_item", async (args) => {
-      if (args.section !== undefined || args.date !== undefined) return ok(await saveSection(ctx, args));
+      if (args.section !== undefined || args.date !== undefined) {
+        guard.need("brain_save_item with section", "sections", "write");
+        return ok(await saveSection(ctx, args, guard));
+      }
+      guard.need("brain_save_item", "write", "receipts");
       const remindAt = args.remind_at === undefined ? undefined : normalizeRemindAt(args.remind_at);
       if (args.id) {
         const existing = await repo.getItem(args.id);
-        if (!existing) throw notFound("Item", args.id);
+        if (!existing || !guard.canSeeFolder(existing.folder_path)) throw notFound("Item", args.id);
         const type = args.type ?? existing.type;
+        if (!guard.canWriteType(existing.type) || !guard.canWriteType(type)) {
+          throw new BrainError(`This token may only save ${RECEIPT_SCOPE_TYPES.join(" and ")} (MCP scope "receipts").`);
+        }
+        if (args.folder_path && !guard.canSeeFolder(normalizeFolderPath(args.folder_path))) throw new BrainError('Twin pages need the MCP scope "twin".');
         const metadata = args.metadata ? checkMetadata(type, args.metadata) : undefined;
         if (args.type && args.type !== existing.type && !args.metadata)
           checkMetadata(type, typedFields(type, existing.metadata));
@@ -446,9 +551,18 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         });
       }
       const title = requireArg(args.title?.trim(), "title", "create");
-      const content = args.content_md ?? "";
       const type = args.type ?? "note";
-      const metadata = args.metadata ? checkMetadata(type, args.metadata) : undefined;
+      if (!guard.canWriteType(type)) {
+        throw new BrainError(`This token may only save ${RECEIPT_SCOPE_TYPES.join(" and ")} (MCP scope "receipts"); give type "receipt" or "case".`);
+      }
+      if (args.folder_path && !guard.canSeeFolder(normalizeFolderPath(args.folder_path))) throw new BrainError('Twin pages need the MCP scope "twin".');
+      const checked = args.metadata ? checkMetadata(type, args.metadata) : undefined;
+      // Decision journal: decided today unless given, follow-ups after 3 and 6 months (the first is the
+      // reminder unless remind_at is given) and the review section the user fills later.
+      const decision = type === DECISION_TYPE ? decisionDefaults(checked ? stripNulls(checked) : undefined, (ctx.now?.() ?? new Date()).toISOString().slice(0, 10)) : null;
+      const metadata = decision ? checkMetadata(type, decision.metadata) : checked;
+      const content = decision && !hasReviewSection(args.content_md ?? "") ? decisionMarkdown(getLocale(), args.content_md ?? "") : (args.content_md ?? "");
+      const remindFor = remindAt !== undefined ? remindAt : (decision?.remind_at ?? undefined);
       const explicitFolder = args.folder_path ? normalizeFolderPath(args.folder_path) : undefined;
       const saved = await repo.saveItem({
         type,
@@ -460,7 +574,11 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         is_manual_placement: explicitFolder !== undefined,
         tags: normalizeTags(args.tags),
         ...(metadata && { metadata: stripNulls(metadata) }),
-        ...(remindAt !== undefined && { remind_at: remindAt }),
+        ...(remindFor !== undefined && { remind_at: remindFor }),
+      }, {
+        // A duplicate outside the token's scopes (another type under receipts, a twin page) is
+        // neither merged nor named: the caller only learns that it exists.
+        mayMerge: (hit) => guard.canSee(hit) && guard.canWriteType(hit.type),
       });
       const fields = ["id", "title", "type", "slug", "folder_path", "tags", "status"] as const;
       if (saved.duplicate) {
@@ -541,6 +659,12 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       },
     },
     guarded("brain_organize", async (args) => {
+      guard.need("brain_organize", "write");
+      if (args.folder_path && !guard.canSeeFolder(normalizeFolderPath(args.folder_path))) throw new BrainError('Twin pages need the MCP scope "twin".');
+      if (args.item_id && !guard.has("twin")) {
+        const target = await repo.getItem(args.item_id);
+        if (target && !guard.canSeeFolder(target.folder_path)) throw notFound("Item", args.item_id);
+      }
       const { action } = args;
       switch (action) {
         case "create_folder": {
@@ -640,6 +764,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       },
     },
     guarded("brain_log_agent_memory", async (args) => {
+      guard.need("brain_log_agent_memory", "write");
       const date = isoDate(now());
       const topic = args.topic.trim();
       const agent = args.agent_name.trim();
@@ -733,6 +858,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     },
     guarded("brain_manage_tasks", async (args) => {
       const { action } = args;
+      if (action === "list") guard.need("brain_manage_tasks list", "read");
+      else guard.need(`brain_manage_tasks ${action}`, "write");
       switch (action) {
         case "list": {
           const timeframe = args.timeframe ? checkTimeframe(args.timeframe) : undefined;
@@ -817,21 +944,36 @@ async function checkProject(repo: BrainRepository, id: string): Promise<string> 
 /** Validates metadata fields (null = remove, not validated) against the type's registry schema. */
 const DAILY_FOLDER = "10_Notes/Daily";
 
+/** Headings of the sections the user writes (owner "user" in any plugin), in both languages. */
+const USER_SECTION_HEADINGS = new Set(
+  [...ALL_PLUGINS.flatMap((p) => p.contributes.sections ?? []), ...DECISION_SECTIONS]
+    .filter((s) => s.owner === "user")
+    .flatMap((s) => [s.headings.en, s.headings.de])
+    .map((h) => h.trim().toLowerCase()),
+);
+const isUserSection = (heading: string) => USER_SECTION_HEADINGS.has(heading.replace(/^#+\s*/, "").trim().toLowerCase());
+
 /** brain_save_item with section/date: replace one "## " section of a note or a daily note. */
 async function saveSection(
   ctx: ToolContext,
   args: { id?: string; section?: string; date?: string; content_md?: string },
+  guard: ScopeGuard = new ScopeGuard(ctx.scopes),
 ): Promise<Record<string, unknown>> {
   const { repo } = ctx;
   const section = requireArg(args.section?.trim(), "section", "section");
   const body = requireArg(args.content_md, "content_md", "section");
   checkSectionBody(body);
+  // The `sections` scope alone (no `write`) writes only managed sections: never a section the
+  // user owns (a plugin's "My notes", a decision's "Review") and never a twin page (checked below).
+  if (!guard.has("write") && isUserSection(section)) {
+    throw new BrainError(`"## ${section}" is the user's own section; the MCP scope "sections" may only write managed sections.`);
+  }
   if (!args.id && !args.date) throw new BrainError('"id" or "date" is required with "section"');
   let item: BrainItem | null;
   let created = false;
   if (args.id) {
     item = await repo.getItem(args.id);
-    if (!item) throw notFound("Item", args.id);
+    if (!item || !guard.canSeeFolder(item.folder_path)) throw notFound("Item", args.id);
   } else {
     const date = args.date!;
     if (!repo.findDailyNote) throw new BrainError("Daily notes are not available in this store");
@@ -891,4 +1033,23 @@ function normalizeRemindAt(value: string | null): string | null {
 
 function pick<T extends object, K extends keyof T>(obj: T, keys: readonly K[]): Pick<T, K> {
   return Object.fromEntries(keys.map((k) => [k, obj[k]])) as Pick<T, K>;
+}
+
+/**
+ * The entry's original as a source-relative reference (`vault:60_Documents/2026-11-14 Rechnung.pdf`,
+ * later `onedrive:...`): never an absolute path of one PC. `in_folder` = md-sync confirmed the file there.
+ */
+export function originalSummary(metadata: unknown): { ref: string; source: string; path: string; name: string; mime_type: string | null; size_bytes: number | null; in_folder: boolean } | null {
+  const original = originalOf(metadata);
+  const ref = parseSourceRef(original?.ref);
+  if (!original || !ref) return null;
+  return {
+    ref: original.ref,
+    source: ref.source,
+    path: ref.path,
+    name: ref.path.slice(ref.path.lastIndexOf("/") + 1),
+    mime_type: original.mime_type,
+    size_bytes: original.size_bytes,
+    in_folder: !!original.confirmed_at,
+  };
 }

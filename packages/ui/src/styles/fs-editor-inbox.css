@@ -232,6 +232,7 @@
 
   .fs-ib-job { display: grid; grid-template-columns: 28px minmax(0, 1fr) 160px auto; align-items: center; gap: 12px; }
   .fs-ib-jobacts { display: inline-flex; gap: 2px; }
+  .fs-ib-failed { color: var(--status-urgent-text, var(--status-urgent)); font-size: 12px; white-space: nowrap; }
   .fs-ib-jobacts .tc-ibtn { color: var(--t3); }
 
   .fs-ib-row { min-width: 0; border-radius: 10px; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readIngestConfig } from "../src/config";
+import { readFileMemoryConfig, readIngestConfig } from "../src/config";
 
 describe("readIngestConfig: ADR-06 key gate", () => {
   it.each([
@@ -21,5 +21,14 @@ describe("readIngestConfig: ADR-06 key gate", () => {
 
   it("KORTEX_SYNC_INGEST=0 wins over keys", () => {
     expect(readIngestConfig({ KORTEX_SYNC_INGEST: "0", OPENROUTER_API_KEY: "o" }).enabled).toBe(false);
+  });
+});
+
+describe("readFileMemoryConfig", () => {
+  it("is on by default with a 30 minute interval and honours KORTEX_SYNC_FILES=0", () => {
+    expect(readFileMemoryConfig({})).toEqual({ enabled: true, intervalMs: 30 * 60_000 });
+    expect(readFileMemoryConfig({ KORTEX_SYNC_FILES: "0" }).enabled).toBe(false);
+    expect(readFileMemoryConfig({ KORTEX_SYNC_FILES_MINUTES: "10" }).intervalMs).toBe(10 * 60_000);
+    expect(readFileMemoryConfig({ KORTEX_SYNC_FILES_MINUTES: "1" }).intervalMs).toBe(30 * 60_000);
   });
 });

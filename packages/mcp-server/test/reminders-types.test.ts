@@ -86,3 +86,24 @@ describe("brain_organize snooze / clear_reminder", () => {
     ).toBe(true);
   });
 });
+
+describe("decision journal over MCP", () => {
+  it("accepts type decision and sets the follow-ups after 3 and 6 months", async () => {
+    const made = await save({ title: "Move to Postgres 16", content_md: "Why now: the old one is end of life.", type: "decision", metadata: { options: ["stay", "move"], confidence: 70 } });
+    expect(made.type).toBe("decision");
+    expect(made.folder_path).toBe("10_Notes/Decisions");
+    const item = await t.repo.getItem(made.id);
+    expect(item?.metadata).toMatchObject({ options: ["stay", "move"], confidence: 70, decided_at: "2026-10-23", review_dates: ["2027-01-23", "2027-04-23"] });
+    expect(item?.remind_at).toBe("2027-01-23T07:00:00.000Z");
+    expect(item?.content_md).toMatch(/^Why now: the old one is end of life\.\n\n## (Review|Rückblick)\n\n> /);
+  });
+
+  it("keeps a given reminder and rejects invalid metadata", async () => {
+    const made = await save({ title: "Hire", content_md: "## Review\n\nlater", type: "decision", remind_at: "2026-12-01T08:00:00Z" });
+    const item = await t.repo.getItem(made.id);
+    expect(item?.remind_at).toBe("2026-12-01T08:00:00.000Z");
+    expect(item?.content_md).toBe("## Review\n\nlater");
+    const bad = await t.call("brain_save_item", { title: "x", content_md: "y", type: "decision", metadata: { confidence: 150 } });
+    expect(bad.isError).toBe(true);
+  });
+});

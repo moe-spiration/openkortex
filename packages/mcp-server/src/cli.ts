@@ -4,6 +4,7 @@ import { InMemoryBrainRepository } from "./memory-repository";
 import { createSupabasePasswordLogin } from "./oauth/auth";
 import { loadOAuthConfig } from "./oauth/config";
 import { createUserContextFactory } from "./oauth/context";
+import { createPersonalTokenLookup } from "./oauth/personal";
 import { createLogger } from "./oauth/ops";
 import { createOAuthProvider } from "./oauth/provider";
 import type { BrainRepository } from "./repository";
@@ -42,6 +43,7 @@ async function startRemote() {
     bearerToken: http.bearerToken,
     staticUserId: process.env.KORTEX_USER_ID,
     resolveContext,
+    personalToken: createPersonalTokenLookup(process.env),
     host: http.host,
     port: http.port,
     log: logger,

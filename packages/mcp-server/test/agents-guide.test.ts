@@ -105,6 +105,20 @@ describe("agents guide over MCP", () => {
     expect(first.text).toContain("`70_Objects/`");
   });
 
+  it("names the plugins that are on with their sections; one that is off does not appear, the tools stay six", async () => {
+    const on = (await t.call("brain_get_item", { id: "agents.md" })).json.item.content_md as string;
+    expect(on).toContain("## Plugins (switched on)");
+    expect(on).toContain("**Living dossiers**");
+    expect(on).toContain("`## Where things stand` / `## Stand der Dinge`");
+    expect(on).toContain("never write them): `## My notes` / `## Eigene Notizen`");
+
+    (t.repo as { pluginsState?: () => Promise<unknown> }).pluginsState = async () => ({ dossiers: { enabled: false } });
+    const off = (await t.call("brain_get_item", { id: "agents.md" })).json.item.content_md as string;
+    expect(off).not.toContain("Living dossiers");
+    expect(off).not.toContain("Stand der Dinge");
+    expect((await t.client.listTools()).tools).toHaveLength(6);
+  });
+
   it("falls back to the guide alone when the index fails", async () => {
     t.repo.folderIndex = async () => {
       throw new Error("db down");

@@ -88,9 +88,12 @@ export async function moveToTrash(vaultPath: string, absPath: string, now: Date)
   const trashDir = path.join(vaultPath, KORTEX_DIR, "trash");
   await mkdir(trashDir, { recursive: true });
   const target = path.join(trashDir, `${compactTimestamp(now)}-${path.basename(absPath)}`);
+  // The counter goes before the extension of any file (`a-1.pdf`, `notes-2.md`, `README-3`).
+  const ext = path.extname(target);
+  const base = target.slice(0, target.length - ext.length);
   let candidate = target;
   for (let n = 1; await exists(candidate); n++) {
-    candidate = target.replace(/\.md$/i, `-${n}.md`);
+    candidate = `${base}-${n}${ext}`;
   }
   await moveFile(absPath, candidate);
   return candidate;
@@ -138,6 +141,56 @@ export async function scanVault(vaultPath: string): Promise<VaultScan> {
   };
   await walk("");
   return { files: files.sort(), dirs: dirs.sort(), unreadable };
+}
+
+/** Atomic write of bytes (originals): hidden temp sibling, then rename over the target. */
+export async function writeBytesAtomic(absPath: string, bytes: Uint8Array): Promise<void> {
+  const dir = path.dirname(absPath);
+  await mkdir(dir, { recursive: true });
+  const tmp = path.join(dir, `.${path.basename(absPath)}.${randomBytes(4).toString("hex")}.tmp`);
+  await writeFile(tmp, bytes, { flush: true });
+  try {
+    await renameWithRetry(tmp, absPath);
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+export interface BinaryFile {
+  rel: string;
+  size: number;
+  mtimeMs: number;
+  /** Status change time: a rename or move updates it even when the content (mtime) stays. */
+  ctimeMs: number;
+}
+
+/**
+ * Non-Markdown files of the vault (originals and whatever else lies there), without dot folders,
+ * `node_modules` and the folders in `skip` (the dropzone). Unreadable sub-folders are skipped.
+ */
+export async function listBinaries(vaultPath: string, skip: readonly string[] = []): Promise<BinaryFile[]> {
+  const out: BinaryFile[] = [];
+  const skipped = new Set(skip.map(pathKey));
+  const walk = async (rel: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(rel ? path.join(vaultPath, ...rel.split("/")) : vaultPath, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const childRel = joinRel(rel, entry.name);
+      if (isIgnoredRel(childRel) || skipped.has(pathKey(childRel))) continue;
+      if (entry.isDirectory()) await walk(childRel);
+      else if (entry.isFile() && !/\.md$/i.test(entry.name)) {
+        const st = await statIfExists(path.join(vaultPath, ...childRel.split("/")));
+        if (st) out.push({ rel: childRel, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs });
+      }
+    }
+  };
+  await walk("");
+  return out;
 }
 
 /** True if `rel` is `dir` itself or lies below it (vault-relative posix paths). */

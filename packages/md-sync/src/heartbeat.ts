@@ -59,6 +59,8 @@ export interface SyncHeartbeatOptions {
   ingestor?: { readonly pending: number } | null;
   /** Dropzone counters (processed / duplicates / failed / pending) go into `stats`. */
   dropzone?: { readonly stats: { processed: number; duplicates: number; failed: number; pending: number } } | null;
+  /** Original keeper counters (filed / fetched / followed / uploaded) go into `stats` too. */
+  originals?: { readonly stats: { filed: number; asked: number; fetched: number; followed: number; uploaded: number } } | null;
   userId: string;
   deviceId: string;
   deviceName: string;
@@ -218,15 +220,29 @@ export class SyncHeartbeat {
       pending_local: work.local,
       pending_ingest: this.o.ingestor?.pending ?? 0,
       items_tracked: work.tracked,
-      stats: this.o.dropzone
-        ? {
-            ...this.stats,
-            dropzone_processed: this.o.dropzone.stats.processed,
-            dropzone_duplicates: this.o.dropzone.stats.duplicates,
-            dropzone_failed: this.o.dropzone.stats.failed,
-            dropzone_pending: this.o.dropzone.stats.pending,
-          }
-        : this.stats,
+      stats:
+        this.o.dropzone || this.o.originals
+          ? {
+              ...this.stats,
+              ...(this.o.dropzone
+                ? {
+                    dropzone_processed: this.o.dropzone.stats.processed,
+                    dropzone_duplicates: this.o.dropzone.stats.duplicates,
+                    dropzone_failed: this.o.dropzone.stats.failed,
+                    dropzone_pending: this.o.dropzone.stats.pending,
+                  }
+                : {}),
+              ...(this.o.originals
+                ? {
+                    originals_filed: this.o.originals.stats.filed,
+                    originals_asked: this.o.originals.stats.asked,
+                    originals_fetched: this.o.originals.stats.fetched,
+                    originals_followed: this.o.originals.stats.followed,
+                    originals_uploaded: this.o.originals.stats.uploaded,
+                  }
+                : {}),
+            }
+          : this.stats,
       ...extra,
     };
     try {

@@ -144,6 +144,21 @@ describe("md-sync ingest gates", () => {
     expect(mock.calls.llm.organizer).toBe(1);
   });
 
+  it("makes no model call for an entry in a sensitive folder, and fails closed when the marks cannot be read", async () => {
+    const { mock, events } = await setup();
+    h.store.sensitive = { folders: ["40_AI_Memories"], tags: [] };
+    await addLocal("40_AI_Memories/m.md", MEMORY);
+    expect(mock.calls.llm.organizer).toBe(0);
+    expect(mock.calls.llm.takeaways).toBe(0);
+    expect(events.skipped).toContain("sensitive folder or tag");
+    expect(h.store.calls.applyEnrichment ?? 0).toBe(0);
+
+    // A lookup that fails is not "nothing sensitive": no model call either.
+    h.store.sensitive = new Error("db down");
+    await addLocal("00_Inbox/plain.md", "Just a thought.\n");
+    expect(mock.calls.llm.organizer).toBe(0);
+  });
+
   it("postpones AI work while the daily budget is used up, then runs it", async () => {
     const { ledger, state } = fakeLedger(true);
     const { mock, events } = await setup({ ledger });

@@ -16,7 +16,7 @@ export const OBJECT_TYPES: Record<ObjectType, ObjectTypeConfig> = {
   project: { label: "Project", Icon: Rocket, className: "text-(--tag-ai-dot)" },
   person: { label: "Person", Icon: User, className: "text-(--tag-auto-dot)" },
   organization: { label: "Organization", Icon: Building2, className: "text-(--tag-auto-dot)" },
-  concept: { label: "Concept", Icon: Lightbulb, className: "text-(--tag-strategy-dot)" },
+  concept: { label: "Topic", Icon: Lightbulb, className: "text-(--tag-strategy-dot)" },
   tool: {
     label: "Tool",
     Icon: Wrench,

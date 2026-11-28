@@ -57,6 +57,18 @@ export const EnrichmentSchema = z.object({
   suggested_type: z.enum(TYPED_EXTRACTION_TYPES).nullish(),
   /** Books and tools named in a video or podcast, linked as [[Wiki-Links]]. */
   mentions: z.array(z.object({ name: z.string(), kind: z.enum(["book", "tool"]) })).nullish(),
+  /**
+   * Name parts for filing a dropped file (dropzone filing assistant, @kortex/db filing.ts): reused
+   * from this one organizer call, no second model call. Null for everything that is no file.
+   */
+  filing: z
+    .object({
+      document_date: z.string().nullish(),
+      kind: z.string().nullish(),
+      counterparty: z.string().nullish(),
+      subject: z.string().nullish(),
+    })
+    .nullish(),
 });
 export type Enrichment = z.infer<typeof EnrichmentSchema>;
 
@@ -163,6 +175,15 @@ export interface OrganizerResult {
   suggestedType: TypedExtractionType | null;
   /** Books/tools mentioned in videos and podcasts, canonical spelling where an object exists. */
   mentions: Mention[];
+  /** Name parts for a dropped file (stored as metadata.filing_hint); null for everything else. */
+  filing: FilingHintResult | null;
+}
+
+export interface FilingHintResult {
+  document_date: string | null;
+  kind: string | null;
+  counterparty: string | null;
+  subject: string | null;
 }
 
 export interface Mention {
@@ -480,7 +501,35 @@ export function normalizeEnrichment(
     actionItems: normalizeActionItems(raw.action_items, ctx.existingObjects),
     suggestedType: suggestedTypeOf(raw, input, ctx),
     mentions: MENTION_TYPES.has(input.type) ? normalizeMentions(raw.mentions, ctx.existingObjects) : [],
+    filing: FILING_TYPES.has(input.type) ? normalizeFilingHint(raw.filing) : null,
   };
+}
+
+/** Types whose originals the filing assistant names (files a user drops in). */
+const FILING_TYPES: ReadonlySet<string> = new Set(["pdf", "image", "email", "voice", "receipt", "epub"]);
+
+const hintText = (v: string | null | undefined, max: number): string | null => {
+  const s = v?.replace(/\s+/g, " ").trim();
+  return s ? s.slice(0, max) : null;
+};
+
+/** Cleans the model's filing hint: a real calendar day, short texts, null when nothing is left. */
+export function normalizeFilingHint(raw: Enrichment["filing"]): FilingHintResult | null {
+  if (!raw) return null;
+  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.document_date?.trim() ?? "");
+  let date: string | null = null;
+  if (day) {
+    const iso = `${day[1]}-${day[2]}-${day[3]}`;
+    const d = new Date(`${iso}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso) date = iso;
+  }
+  const out = {
+    document_date: date,
+    kind: hintText(raw.kind, 40),
+    counterparty: hintText(raw.counterparty, 80),
+    subject: hintText(raw.subject, 120),
+  };
+  return out.document_date || out.kind || out.counterparty || out.subject ? out : null;
 }
 
 function suggestedTypeOf(
@@ -536,6 +585,7 @@ export function fallbackEnrichment(input: OrganizeInput, ctx: OrganizerContext):
       suggested_type: null,
       type_confidence: null,
       mentions: [],
+      filing: null,
     },
     { ...input, autoClusterEnabled: false },
     ctx,

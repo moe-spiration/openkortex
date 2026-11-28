@@ -14,9 +14,16 @@ import { applyUserLocale } from "./i18n";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSupabaseUsageLedger } from "@kortex/ai-core";
+import { createSupabaseUsageLedger, meterModelRouter } from "@kortex/ai-core";
 import { createKortexClient, type KortexClient } from "@kortex/db";
 import { Dropzone } from "./dropzone";
+import { ApiFileAi, FILE_MEMORY_PLUGIN, LocalFileAi, localPluginBudgetExceeded, type FileAi } from "./file-memory/ai";
+import { FileMemoryScanner } from "./file-memory/scanner";
+import { SupabaseFileIndexStore } from "./file-memory/store";
+import { FileMemoryPlacer, supabasePlacementSearch } from "./file-memory/placer";
+import { OriginalKeeper } from "./originals";
+import { SettingsMirror } from "./settings-mirror";
+import { DeclarativePluginsSync } from "./declarative-plugins";
 import { VaultAgentsFile } from "./agents-file";
 import { createVaultPipeline } from "./ai-routing";
 import { ConfigError, loadEnvFiles, readConfig } from "./config";
@@ -160,6 +167,35 @@ async function main(): Promise<void> {
   engine.off("sync-error", onStartError);
   if (stats.errors) log.warn("md-sync running with errors", { ...stats, error: String(startErrors.at(-1)?.error ?? "") });
   else log.info("md-sync running", { ...stats });
+  // Originals in the folder + filing assistant (docs/dropzone.md, "Ein Ordner, eine Wahrheit").
+  let originals: OriginalKeeper | null = null;
+  if (config.originals.enabled) {
+    if (config.originals.invalidSources.length)
+      log.warn("KORTEX_SOURCES entries ignored", { entries: config.originals.invalidSources });
+    originals = await new OriginalKeeper({
+      vaultPath: config.vaultPath,
+      remote,
+      engine,
+      autoFetchDays: config.originals.autoFetchDays,
+      logger: log,
+      // File memory: a dropped file can go next to related files in a source folder (only while the plugin is on).
+      placer:
+        config.files.enabled && Object.keys(config.originals.sources).length
+          ? new FileMemoryPlacer({
+              roots: config.originals.sources,
+              settings: () => new SupabaseFileIndexStore(client, userId).getUserSettings(),
+              search: supabasePlacementSearch(client, userId),
+            })
+          : null,
+    }).start();
+    log.info("originals in the folder on", { autoFetchDays: config.originals.autoFetchDays, sources: Object.keys(config.originals.sources) });
+  } else {
+    log.info("originals in the folder off", { reason: "KORTEX_SYNC_ORIGINALS=0" });
+  }
+  // `.kortex/settings.json`: the account's settings in the folder (no secrets).
+  const settingsMirror = await new SettingsMirror({ vaultPath: config.vaultPath, remote, engine, logger: log }).start();
+  // `.kortex/plugins/*.json`: declarative plugins from the folder (read only, nothing in them runs).
+  const declarativePlugins = await new DeclarativePluginsSync({ vaultPath: config.vaultPath, remote, engine, logger: log }).start();
   // Dropzone: non-Markdown files in 00_Inbox/Dropzone/ go to Kortex (docs/dropzone.md).
   // Token mode hands them to POST /api/ingest (dedup, budget and queue on the server).
   let dropzone: Dropzone | null = null;
@@ -175,9 +211,42 @@ async function main(): Promise<void> {
       maxBytes: config.dropzone.maxBytes,
       ledger,
       logger: log,
+      ...(originals ? { filer: originals } : {}),
     }).start();
   } else {
     log.info("dropzone disabled", { reason: "KORTEX_SYNC_DROPZONE=0" });
+  }
+  // File memory: the KORTEX_SOURCES folders, read-only (docs/file-memory.md). Waits for the plugins
+  // file-memory + local-folders; AI work goes to the server in token mode.
+  let files: FileMemoryScanner | null = null;
+  const sourceIds = Object.keys(config.originals.sources);
+  if (config.files.enabled && sourceIds.length) {
+    let ai: FileAi | null = null;
+    if (auth.mode === "token") ai = new ApiFileAi(auth.apiUrl, auth.token);
+    else if (vault && ledger) {
+      const models = meterModelRouter(vault.live.models, {
+        catalog: () => vault.live.current().catalog,
+        record: (entry) => ledger.record({ ...entry, task: `${entry.task}@${FILE_MEMORY_PLUGIN}` }),
+      });
+      ai = new LocalFileAi({
+        client,
+        userId,
+        models: () => models,
+        budgetExceeded: (share) => localPluginBudgetExceeded(ledger, client, userId, process.env, share),
+      });
+    }
+    files = await new FileMemoryScanner({
+      vaultPath: config.vaultPath,
+      roots: config.originals.sources,
+      store: new SupabaseFileIndexStore(client, userId),
+      ai,
+      logger: log,
+      locale,
+      intervalMs: config.files.intervalMs,
+    }).start();
+    log.info("file memory on", { sources: sourceIds, ai: ai ? auth.mode : "off" });
+  } else {
+    log.info("file memory off", { reason: config.files.enabled ? "no KORTEX_SOURCES" : "KORTEX_SYNC_FILES=0" });
   }
   const deviceId = deviceIdFor(config.vaultPath, os.hostname(), process.env.KORTEX_DEVICE_ID);
   const onBeat = (row: HeartbeatRow) =>
@@ -205,6 +274,7 @@ async function main(): Promise<void> {
       engine,
       ingestor,
       dropzone,
+      originals,
       userId,
       deviceId,
       deviceName: process.env.KORTEX_DEVICE_NAME?.trim() || os.hostname(),
@@ -236,6 +306,10 @@ async function main(): Promise<void> {
     await heartbeat?.stop().catch(() => {});
     await agentsFile?.stop();
     await dropzone?.stop();
+    await files?.stop();
+    await originals?.stop();
+    settingsMirror.stop();
+    declarativePlugins.stop();
     await ingestor?.stop();
     await vault?.close();
     await engine.stop();
@@ -265,6 +339,8 @@ async function main(): Promise<void> {
     process.stdin.on("data", (chunk: string) => {
       for (const cmd of chunk.split(/\r?\n/).map((c) => c.trim())) {
         if (cmd === "stop") void shutdown("stop");
+        if (cmd === "files")
+          void files?.runPass().catch((error: unknown) => log.warn("requested file memory pass failed", { error: String(error) }));
         if (cmd === "sync")
           void engine
             .reconcile()

@@ -52,7 +52,22 @@ export {
 export type { EnrichmentStore, ItemEnrichmentPatch } from "./remote/enrichment-store";
 export { readIngestConfig, type IngestConfig } from "./config";
 export { createVaultPipeline, textOnlyStorage, type VaultPipeline } from "./ai-routing";
-export { Dropzone, type DropzoneOptions, type DropzoneStats } from "./dropzone";
+export { Dropzone, type DropzoneFiler, type DropzoneOptions, type DropzoneStats } from "./dropzone";
+export {
+  OriginalKeeper,
+  filingFolderOf,
+  ingestBusy,
+  type KeeperAction,
+  type KeeperStats,
+  type KeeperStep,
+  type OriginalKeeperOptions,
+  type SweepOptions,
+} from "./originals";
+export { OriginalsIndex, ORIGINALS_FILE, hashFile } from "./originals-index";
+export type { ItemPatch, OriginalRow, OriginalsRemote } from "./remote/originals-store";
+export { SettingsMirror, SETTINGS_FILE, MIRRORED_SETTINGS, readSettingsFile, settingsSnapshot } from "./settings-mirror";
+export { DeclarativePluginsSync, readVaultPlugins, type DeclarativeRemote, type VaultPluginFile } from "./declarative-plugins";
+export { readOriginalsConfig, type OriginalsConfig } from "./config";
 export { readDropzoneConfig, DEFAULT_DROPZONE_EXTENSIONS, type DropzoneConfig } from "./config";
 export {
   SupabaseDropzoneStore,
@@ -62,3 +77,4 @@ export {
 } from "./remote/dropzone-store";
 export { InMemoryDropzoneStore } from "./remote/dropzone-memory";
 export { DROPZONE_FOLDER } from "./vault-layout";
+export { runMoveTest, type MoveTestOptions, type MoveTestReport } from "./move-test";

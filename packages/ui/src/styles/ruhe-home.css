@@ -117,6 +117,19 @@
   .rzh-skel { height: 24px; margin: 6px 10px; }
   .rzh-menu-check { display: inline-grid; place-items: center; width: 16px; }
   .rzh-menu-check .kx-ico { width: 13px; height: 13px; }
+  /* Twin hints (Today rail): kind, text, sources, helpful / not helpful. */
+  .rzh-hint { padding: 6px 10px 8px; border-radius: 6px; }
+  .rzh-hint + .rzh-hint { margin-top: 2px; }
+  .rzh-hint-k { font-size: var(--rz-fs-meta); color: var(--t4); }
+  .rzh-hint-t { margin: 2px 0 4px; color: var(--t1); line-height: 1.45; }
+  .rzh-hint-f { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--rz-fs-meta); }
+  .rzh-hint-src { color: var(--t3); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--lum-4); }
+  .rzh-hint-src:hover { color: var(--t1); }
+  .rzh-hint-vote { margin-left: auto; display: inline-flex; gap: 2px; }
+  .rzh-hint-vote button { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; border: 0; background: none; color: var(--t4); cursor: pointer; }
+  .rzh-hint-vote button:hover { color: var(--t1); background: var(--lum-2); }
+  .rzh-hint-vote button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); }
+  .rzh-hint-vote svg { width: 13px; height: 13px; }
 
   @container kx-view (max-width: 959px) {
     .rzh-grid { grid-template-columns: minmax(0, 1fr); gap: 30px; padding: 18px 24px 0; }

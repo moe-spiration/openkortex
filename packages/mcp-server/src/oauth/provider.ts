@@ -1,5 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
+  CONTENT_SCOPES,
   DEFAULT_SCOPE,
   SCOPES,
   isAllowedRedirectUri,
@@ -17,7 +18,8 @@ import { renderConsentPage, renderErrorPage } from "./pages";
 // signed JWT, so it needs no database: client ids, codes, access and refresh tokens.
 
 export interface AuthInfo {
-  kind: "oauth" | "supabase" | "static";
+  /** personal: a personal API token (kx_...) with "mcp:" scopes. */
+  kind: "oauth" | "supabase" | "static" | "personal";
   userId: string;
   clientId?: string;
   scopes: string[];
@@ -185,9 +187,14 @@ export function createOAuthProvider(cfg: OAuthConfig, deps: ProviderDeps) {
 
   const scopeOf = (requested: string | null): string => {
     const asked = (requested ?? "").split(/\s+/).filter(Boolean);
-    const granted = asked.filter((s) => (SCOPES as readonly string[]).includes(s));
-    return granted.length ? [...new Set(granted)].join(" ") : DEFAULT_SCOPE;
+    const granted = [...new Set(asked.filter((s) => (SCOPES as readonly string[]).includes(s)))];
+    // Only offline_access (or nothing known): the full scope of old tokens.
+    if (!granted.some((s) => (CONTENT_SCOPES as readonly string[]).includes(s))) granted.unshift("kortex");
+    return granted.length ? granted.join(" ") : DEFAULT_SCOPE;
   };
+  const scopeList = (scope: unknown) => String(scope ?? "").split(" ").filter(Boolean);
+  /** twin only with the box ticked; a token left with nothing else gets nothing more (the request fails below). */
+  const confirmScope = (scope: unknown, allowTwin: boolean): string => scopeList(scope).filter((s) => s !== "twin" || allowTwin).join(" ");
 
   const redirectWith = (base: string, params: Record<string, string | undefined>): Reply => {
     const u = new URL(base);
@@ -230,7 +237,7 @@ export function createOAuthProvider(cfg: OAuthConfig, deps: ProviderDeps) {
       },
       "authreq",
     );
-    return { status: 200, headers: consentHeaders(redirectUri), html: renderConsentPage({ clientName: client.name, redirectUri, request }) };
+    return { status: 200, headers: consentHeaders(redirectUri), html: renderConsentPage({ clientName: client.name, redirectUri, request, scopes: scopeList(scopeOf(q.get("scope"))) }) };
   }
 
   /** CSP for the sign-in page; `form-action` lists the client's origin because browsers apply it to the redirect after the POST. */
@@ -263,7 +270,7 @@ export function createOAuthProvider(cfg: OAuthConfig, deps: ProviderDeps) {
     const page = (status: number, error: string): Reply => ({
       status,
       headers: consentHeaders(redirectUri),
-      html: renderConsentPage({ clientName: client.name, redirectUri, request: form.get("request") ?? "", error }),
+      html: renderConsentPage({ clientName: client.name, redirectUri, request: form.get("request") ?? "", error, scopes: scopeList(c.scope) }),
     });
 
     const email = text(form.get("email")?.trim(), 254)?.toLowerCase();
@@ -291,13 +298,17 @@ export function createOAuthProvider(cfg: OAuthConfig, deps: ProviderDeps) {
       return { status: 403, headers: NO_STORE, html: renderErrorPage(t("This account is not enabled for this server.")) };
     }
 
+    const scope = confirmScope(c.scope, form.get("allow_twin") === "on");
+    if (!scope.split(" ").some((s) => (CONTENT_SCOPES as readonly string[]).includes(s))) {
+      return redirectWith(redirectUri, { error: "access_denied", error_description: t("No access was allowed."), state });
+    }
     const code = sign(
       {
         sub: who.userId,
         client_id: client.clientId,
         redirect_uri: redirectUri,
         code_challenge: c.code_challenge,
-        scope: c.scope,
+        scope,
         resource: cfg.resource,
         jti: randomUUID(),
         exp: nowS() + cfg.codeTtlSeconds,

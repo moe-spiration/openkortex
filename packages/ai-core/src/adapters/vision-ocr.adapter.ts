@@ -1,6 +1,6 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { ExtractionError, KortexAiError } from "../errors";
+import { ExtractionError, KortexAiError, errorMessage } from "../errors";
 import { ph } from "../i18n";
 import { visionOcrPrompt } from "../prompts/vision-ocr";
 import type { ModelRouter } from "../router/model-router";
@@ -91,7 +91,26 @@ export function createVisionOcrAdapter(options: VisionOcrAdapterOptions): Ingest
       try {
         result = await analyzeImage(options.models, bytes, mimeType);
       } catch (cause) {
-        throw new ExtractionError(ID, "vision model failed", { cause });
+        const reason = errorMessage(cause).slice(0, 300);
+        if (!input.lastAttempt) throw new ExtractionError(ID, `vision model failed: ${reason}`, { cause });
+        // Last attempt: the picture is stored, keep it as an entry without description instead of an error.
+        const name = input.fileName?.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").trim();
+        const title = name || ph("image");
+        return {
+          type: "image",
+          sourcePlatform: "upload",
+          titleHint: title,
+          contentMd: `# ${title}`,
+          file: { bucket: STORAGE_BUCKETS.media, path, mimeType, sizeBytes: bytes.byteLength },
+          metadata: {
+            image_kind: "other",
+            has_text: false,
+            detected_todos: [],
+            vision_error: reason,
+            vision_model: modelIdFor(options.models, "vision_ocr"),
+            original_file_name: input.fileName ?? null,
+          },
+        };
       }
 
       return {
