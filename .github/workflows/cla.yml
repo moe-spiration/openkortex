@@ -41,6 +41,8 @@ jobs:
           path-to-document: https://github.com/moe-spiration/openkortex/blob/main/CLA.md
           path-to-signatures: signatures/cla.json
           branch: cla-signatures
-          # The repository owner (maintainer) signs nothing: their PRs need no CLA.
-          allowlist: ${{ github.repository_owner }},bot*,dependabot[bot],github-actions[bot]
+          # The repository owner (maintainer) signs nothing: their PRs need no CLA. "Claude" is the
+          # maintainer's coding agent (commits authored as Claude <noreply@anthropic.com>, not linked to a
+          # GitHub account); its work is the maintainer's own.
+          allowlist: ${{ github.repository_owner }},Claude,bot*,dependabot[bot],github-actions[bot]
           lock-pullrequest-aftermerge: false
