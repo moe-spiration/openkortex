@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{pageTitle}} · OpenKortex docs</title>
+<meta name="description" content="{{pageDescription}}">
+<meta property="og:title" content="{{pageTitle}} · OpenKortex docs">
+<meta property="og:description" content="{{pageDescription}}">
+<meta property="og:type" content="article">
+<meta property="og:url" content="{{canonical}}">
+<link rel="canonical" href="{{canonical}}">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/site/mark.svg" type="image/svg+xml">
+{{fonts}}
+<link rel="stylesheet" href="/site/site.css">
+{{themeboot}}
+</head>
+<body class="docs">
+<a class="skip" href="#main">{{nav.skip}}</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="OpenKortex">{{mark}}<span>OpenKortex</span></a>
+  <nav aria-label="{{nav.label}}">
+    <a href="/docs/" class="is-on">{{nav.docs}}</a>
+    <a href="/home">{{footer.demo}}</a>
+    <a class="gh" href="{{codeUrl}}" aria-label="{{nav.star}}">{{icon:star}}<span>GitHub</span></a>
+    {{themeToggle}}
+  </nav>
+</header>
+<div class="doc-wrap">
+  <aside class="doc-nav" aria-label="{{docs.navLabel}}">
+    <button class="doc-menu" type="button" aria-expanded="false" data-doc-menu>{{icon:menu}}<span>{{docs.menu}}</span></button>
+    <div class="doc-nav-in" data-doc-nav>
+      <label class="doc-find">{{icon:search}}<input type="search" placeholder="{{docs.filter}}" aria-label="{{docs.filter}}" data-doc-filter></label>
+      {{docNav}}
+    </div>
+  </aside>
+  <main id="main" class="doc">
+    <p class="doc-sec">{{docSection}}</p>
+    <article class="prose">
+      {{docBody}}
+    </article>
+    <p class="doc-edit"><a href="{{editUrl}}" rel="noopener">{{icon:pencil}}{{docs.edit}}</a></p>
+    <nav class="doc-pager" aria-label="{{docs.pager}}">{{docPager}}</nav>
+  </main>
+  {{docToc}}
+</div>
+<footer>
+  <p>{{mark}}{{footer.text}}</p>
+  <p class="links"><a href="/">OpenKortex</a><a href="/docs/">{{nav.docs}}</a><a href="{{codeUrl}}">GitHub</a><a href="/home">{{footer.demo}}</a>{{imprintLink}}</p>
+</footer>
+<script src="/site/site.js" defer></script>
+<script src="/site/docs.js" defer></script>
+</body>
+</html>

@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { escapeHtml as esc, render } from "./lib.mjs";
+import { renderDocs } from "./docs.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const site = join(root, "site");
@@ -119,7 +120,8 @@ async function buildPages() {
   const shotMap = shots();
   // The drawings use texts and icons like the page; they are put in first, then everything is filled in one go.
   const template = readFileSync(join(site, "src/index.html"), "utf8").replace(/\{\{(shot:\w+)\}\}/g, (_, k) => shotMap[k] ?? "");
-  const iconMap = await icons(`${template}{{icon:sun}}{{icon:moon}}`); // the theme switch is not in the template
+  const docsTemplate = readFileSync(join(site, "src/docs.html"), "utf8");
+  const iconMap = await icons(`${template}${docsTemplate}{{icon:sun}}{{icon:moon}}`); // the theme switch is not in the template
   const fontCss = fonts();
   for (const loc of LOCALES) {
     const strings = localeStrings(loc);
@@ -159,13 +161,38 @@ async function buildPages() {
   mkdirSync(join(out, "site"), { recursive: true });
   cpSync(join(site, "src/site.css"), join(out, "site/site.css"));
   cpSync(join(site, "src/site.js"), join(out, "site/site.js"));
+  cpSync(join(site, "src/docs.js"), join(out, "site/docs.js"));
   cpSync(join(site, "src/mark.svg"), join(out, "site/mark.svg"));
   if (existsSync(join(site, "src/img"))) cpSync(join(site, "src/img"), join(out, "site/img"), { recursive: true });
   cpSync(join(site, "src/_headers"), join(out, "_headers"));
-  // Only the website pages are listed; the demo pages are sample data.
+  // The documentation (site/docs, English): one page per Markdown file.
+  const en = localeStrings(LOCALES[0]);
+  const docs = renderDocs({
+    siteDir: site,
+    template: docsTemplate,
+    render,
+    strings: en,
+    repoUrl,
+    values: {
+      ...iconMap,
+      mark: MARK,
+      fonts: fontCss,
+      siteUrl,
+      themeboot: THEMEBOOT,
+      themeToggle: themeToggle(en, iconMap),
+      codeUrl: repoPublic ? repoUrl : soonHref(LOCALES[0]),
+      imprintLink: imprintLink(LOCALES[0], en),
+    },
+  });
+  for (const d of docs) {
+    mkdirSync(dirname(join(out, d.file)), { recursive: true });
+    writeFileSync(join(out, d.file), d.html);
+  }
+  // Only the website and documentation pages are listed; the demo pages are sample data.
+  const urls = [...LOCALES.map((l) => `${siteUrl}/${l.dir ? `${l.dir}/` : ""}`), ...docs.map((d) => `${siteUrl}${d.href}`)];
   writeFileSync(
     join(out, "sitemap.xml"),
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${LOCALES.map((l) => `  <url><loc>${siteUrl}/${l.dir ? `${l.dir}/` : ""}</loc></url>`).join("\n")}\n</urlset>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${u}</loc></url>`).join("\n")}\n</urlset>\n`,
   );
   writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
   plainPages(iconMap, fontCss);

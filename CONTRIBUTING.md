@@ -36,6 +36,9 @@ pnpm check        # typecheck + lint + tests + i18n check; must be green
 - **Markdown stays portable:** what a user writes is stored as clean Markdown with YAML frontmatter.
 - **All platforms:** a change that affects more than one app (web, Windows, Android, extension) is
   done on every affected one before it counts as finished.
+- **Docs are part of the change:** a new or changed feature, setting, install step, API, MCP tool,
+  item type or extension point updates the matching page in `site/docs/` (the online documentation
+  at `/docs/`) in the same pull request. See `site/docs/develop/docs.md`.
 - Do not skip or disable a failing test to get green.
 
 ## Pull requests
