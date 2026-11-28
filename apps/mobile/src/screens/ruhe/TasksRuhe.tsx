@@ -1,7 +1,7 @@
 import { feature, t, tx } from "../../i18n";
 import { Platform, TextInput, View } from "react-native";
 import { dueLabel } from "../../data/live";
-import { stageLabel, STAGES, taskMeta, TIMEFRAMES, timeframeLabel } from "../../data/tasks";
+import { taskMeta, TIMEFRAMES, timeframeLabel } from "../../data/tasks";
 import { useTheme } from "../../theme/ThemeProvider";
 import { FONT, RUHE_SPACE } from "../../theme/tokens";
 import { Icon } from "../../ui/Icon";
@@ -11,8 +11,9 @@ import { useTasksModel } from "../../ui/Tasks";
 import { EmptyState, GroupHead, RChipRow, RGroup, RGroupRow, RText, RTaskCheck, RuheLocBar, useTickLater } from "../../ui/ruhe";
 
 /*
- * Aufgaben, Ruhe (android-richtlinien.md 7 "Aufgabenzeile", 8 A): title with the share action, the stages as chips
- * (one active, inverted), a quiet add row, then the tasks as rows: check circle 20, title 15, sub 12.5 t3 (source,
+ * Aufgaben, Ruhe (android-richtlinien.md 7 "Aufgabenzeile", 8 A): title with the share action, the board lanes as
+ * chips (plan 2026-11-25 decision 2, same as the web: Suggestions, the own columns, With the agent, In Griply; one
+ * active, inverted; the long-press menu moves a task into another column), a quiet add row, then the tasks as rows: check circle 20, title 15, sub 12.5 t3 (source,
  * project/timeframe), due right in t4 or crit when overdue; done = filled accent circle and the title in t3. Swipe,
  * long-press menu and the inline details stay as in the vivid list (same model, ui/Tasks useTasksModel).
  */
@@ -24,11 +25,16 @@ const NO_OUTLINE = Platform.OS === "web" ? ({ outlineStyle: "none" } as never) :
 export function TasksRuhe() {
   const th = useTheme();
   const m = useTasksModel();
-  const { a, d, now, text, setText, editId, stage, setStage, counts, shown, open, projects, projectTitle, patch, exportMenu, toggle, add } = m;
+  const { a, d, now, text, setText, editId, open, projects, projectTitle, patch, exportMenu, toggle, add, lane, setLane, lanes, laneShown: shown } = m;
   const { ticked, tickLater } = useTickLater();
-  const chips = (["open", ...STAGES] as const)
-    .filter((k) => k === "open" || k === "done" || counts[k] > 0 || stage === k)
-    .map((k) => ({ key: k, label: k === "open" ? t("All open") : stageLabel(k), count: k === "open" ? open : counts[k], on: stage === k, onPress: () => setStage(k) }));
+  const chips = [
+    { key: "open", label: t("All open"), count: open, on: lane === "open", onPress: () => setLane("open") },
+    ...lanes
+      // Own columns always show; the fixed lanes only while they hold something (or are picked).
+      .filter((l) => l.column || l.count > 0 || lane === l.key)
+      .map((l) => ({ key: l.key, label: l.label, count: l.count, on: lane === l.key, onPress: () => setLane(l.key) })),
+  ];
+  const laneLabel = lanes.find((l) => l.key === lane)?.label ?? "";
 
   return (
     <ScreenScroll flush padTop={0}>
@@ -135,8 +141,8 @@ export function TasksRuhe() {
       {!shown.length && (
         <EmptyState
           icon="checkCircle"
-          pic={stage === "open" || stage === "accepted" ? "stack" : "search"}
-          title={stage === "open" || stage === "accepted" ? t("No open tasks.") : t("Nothing in “{stage}”.", { stage: stageLabel(stage) })}
+          pic={lane === "open" ? "stack" : "search"}
+          title={lane === "open" ? t("No open tasks.") : t("Nothing in “{stage}”.", { stage: laneLabel })}
           help={t("New tasks come from your notes and meetings, or from what you capture.")}
         />
       )}

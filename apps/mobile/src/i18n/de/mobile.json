@@ -89,7 +89,7 @@
   "Copy": "Kopieren",
   "Could not be sent to Kortex.": "Konnte nicht an Kortex gesendet werden.",
   "Covers and backgrounds for Home, Life and Entries": "Cover und Hintergründe für Home, Life und Einträge",
-  "Create the address on the web (Settings › Connectors)": "Adresse im Web erzeugen (Einstellungen › Connectors)",
+  "Create the address on the web (Settings › Connectors)": "Adresse im Web erzeugen (Einstellungen › Konnektoren)",
   "daily": "täglich",
   "Daily AI budget": "Tagesbudget KI",
   "Dark": "Dunkel",
@@ -753,6 +753,10 @@
   "Handed over": "Überführt",
   "One page per area for vision, ideas and images.": "Eine Seite pro Bereich für Vision, Ideen und Bilder.",
   "What came out of your entries and meetings.": "Hier steht, was aus Deinen Einträgen und Meetings kam.",
+  "The original is on your PC. Kortex is fetching it, try again in a minute.": "Das Original liegt auf deinem PC. Kortex holt es, versuch es in einer Minute noch einmal.",
+  "No original stored for this entry.": "Zu diesem Eintrag ist kein Original gespeichert.",
+  "Open original {name}": "Original {name} öffnen",
+  "Opening…": "Wird geöffnet …",
   "Your launcher cannot add widgets from the app. Hold the home screen, then Widgets, Kortex.": "Dein Launcher kann Widgets nicht aus der App hinzufügen. Halte den Startbildschirm gedrückt, dann Widgets, Kortex.",
   "Glass": "Glas",
   "Widgets": "Widgets",
@@ -823,5 +827,12 @@
   "Confirm": "Bestätigen",
   "Pick at least one change": "Wähle mindestens eine Änderung",
   "Where things stand": "Stand der Dinge",
-  "Vivid": "Lebendig"
+  "Vivid": "Lebendig",
+  "Error while processing: {error}": "Fehler bei der Verarbeitung: {error}",
+  "“{title}” could not be queued again: {error}": "„{title}“ konnte nicht erneut eingereiht werden: {error}",
+  "“{title}” is being processed again": "„{title}“ wird erneut verarbeitet",
+  "Retry": "Erneut versuchen",
+  "Files on your computer": "Dateien auf deinem Computer",
+  "Open file {name}": "Datei {name} öffnen",
+  "The file could not be opened": "Die Datei ließ sich nicht öffnen"
 }

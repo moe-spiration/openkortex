@@ -24,6 +24,8 @@ import { Btn, Eyebrow, Micro, Photo, Pill, Progress, T } from "./primitives";
 import { Snooze } from "./Snooze";
 import { SwipeSheet } from "./SwipeSheet";
 import { hasProperties, Properties, PropertiesRuhe, type PropRow } from "./Properties";
+import { loadOriginal } from "../api/kortex";
+import { originalNameOf } from "../lib/original";
 
 /* Detail sheet of an entry or a life area (Mobile.dc.html "Detail-Sheet"). */
 
@@ -44,6 +46,8 @@ interface Sheet {
   props?: { id: string; type: string; meta: Record<string, unknown> } | null;
   /** Live entries: id and reminder for the Erinnerung row. */
   remind?: { id: string; at: string | null } | null;
+  /** Live entries with a file: "Original öffnen" (display cache, or fetched from the PC). */
+  original?: { id: string; name: string } | null;
 }
 
 export function DetailSheet() {
@@ -58,7 +62,8 @@ export function DetailSheet() {
     const e = entryById(sheet.id);
     const props = auth === "live" && hasProperties(e?.itemType, e?.meta) && e ? { id: e.id, type: e.itemType!, meta: e.meta ?? {} } : null;
     // With the panel, objects show their fields there instead of the plain "Properties" list.
-    if (e) sh = { props, remind: auth === "live" ? { id: e.id, at: e.remindAt ?? null } : null, title: e.title, img: e.img, eyebrow: `${e.type} · ${e.when}`, tags: [e.tag], tldr: e.tldr, aiLabel: e.kind === "object" ? t("Description") : "AI Executive Summary", listLabel: e.kind === "object" ? t("Properties") : t("Key points"), points: props && e.kind === "object" ? [] : e.points.map((p) => ({ t: p })), content: e.content, url: e.url, error: e.error };
+    const originalName = auth === "live" && e ? originalNameOf(e.meta) : null;
+    if (e) sh = { props, original: originalName && e ? { id: e.id, name: originalName } : null, remind: auth === "live" ? { id: e.id, at: e.remindAt ?? null } : null, title: e.title, img: e.img, eyebrow: `${e.type} · ${e.when}`, tags: [e.tag], tldr: e.tldr, aiLabel: e.kind === "object" ? t("Description") : "AI Executive Summary", listLabel: e.kind === "object" ? t("Properties") : t("Key points"), points: props && e.kind === "object" ? [] : e.points.map((p) => ({ t: p })), content: e.content, url: e.url, error: e.error };
   } else {
     const a = areas.find((x) => x.key === sheet.id);
     if (a) sh = { title: a.name, img: lifeTopic(a.key) ? { pack: lifeTopic(a.key)! } : a.img, eyebrow: "Life Area", tags: [], tldr: a.vision, aiLabel: "Vision", listLabel: t("Goals this year"), points: a.goals.map(([g, pct]) => ({ t: g, pct })) };
@@ -156,6 +161,7 @@ export function DetailSheet() {
                   </T>
                 </Pressable>
               )}
+              {!!s.original && <OriginalRow id={s.original.id} name={s.original.name} say={say} />}
               {!!s.remind && <Snooze key={s.remind.id} id={s.remind.id} remindAt={s.remind.at} />}
               {!!s.props && <Properties id={s.props.id} type={s.props.type} meta={s.props.meta} />}
               {s.points.length > 0 && (
@@ -383,6 +389,11 @@ function DetailPageRuhe({ s, dossier }: { s: Sheet; dossier: boolean }) {
             </View>
           ))}
         {!!s.error && <SyncLine error text={s.error} />}
+        {!!s.original && (
+          <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
+            <OriginalRow id={s.original.id} name={s.original.name} say={say} />
+          </View>
+        )}
         {!!s.remind && (
           <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
             <Snooze key={s.remind.id} id={s.remind.id} remindAt={s.remind.at} />
@@ -552,5 +563,30 @@ function Dossier({ run, hasState }: { run: (cmd: string) => void; hasState: bool
         </Btn>
       </View>
     </View>
+  );
+}
+
+/** "Original öffnen": the signed URL from the display cache opens in the browser / PDF viewer. */
+function OriginalRow({ id, name, say }: { id: string; name: string; say: (m: string) => void }) {
+  const th = useTheme();
+  const [busy, setBusy] = useState(false);
+  const open = () => {
+    if (busy) return;
+    setBusy(true);
+    void loadOriginal(id)
+      .then((r) => {
+        if (r.state === "ready") return Linking.openURL(r.url);
+        say(r.state === "requested" ? t("The original is on your PC. Kortex is fetching it, try again in a minute.") : t("No original stored for this entry."));
+      })
+      .catch((e: unknown) => say(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={t("Open original {name}", { name })} onPress={open} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
+      <Icon name="note" size={14} color={th.accentAi} />
+      <T size={13} lh={18} numberOfLines={1} color={th.accentAi} style={{ flex: 1 }}>
+        {busy ? t("Opening…") : name}
+      </T>
+    </Pressable>
   );
 }

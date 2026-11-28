@@ -1,7 +1,10 @@
 import { t, tn, tx } from "../i18n";
 import { useRouter } from "expo-router";
 import { runAgentOp } from "../state/agentJobs";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DEFAULT_TASK_COLUMNS, parseTaskColumns, type TaskColumn } from "@kortex/db/task-board";
+import { loadTaskBoard, setTaskColumn } from "../api/kortex";
+import { dropInto, laneKeyOf, lanesOf } from "../data/board";
 import { Platform, Pressable, ScrollView, Share, TextInput, View, type ViewStyle } from "react-native";
 import { dueLabel, type TaskRow } from "../data/live";
 import { shareMessage, stageLabel, stageOf, STAGES, stageUpdate, taskMeta, TIMEFRAMES, timeframeLabel, toExportTask, type ShareFormat, type Stage } from "../data/tasks";
@@ -32,6 +35,35 @@ export function useTasksModel() {
   const [text, setText] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage | "open">("open");
+  // Board lanes (Ruhe page): own columns from the settings, the column of each task; defaults without the migration.
+  const [cols, setCols] = useState<TaskColumn[]>(() => DEFAULT_TASK_COLUMNS.map((c) => ({ ...c })));
+  const [placed, setPlaced] = useState<Record<string, string>>({});
+  const [lane, setLane] = useState<string>("open");
+  useEffect(() => {
+    if (d.auth !== "live") return;
+    void loadTaskBoard()
+      .then((b) => {
+        setCols(parseTaskColumns(b.columns));
+        setPlaced(b.placed);
+      })
+      .catch(() => undefined);
+  }, [d.auth]);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const laneKey = (task: TaskRow) => laneKeyOf(task, cols, placed, todayIso);
+  const lanes = lanesOf(cols).map((l) => ({ ...l, count: d.tasks.filter((x) => x.status !== "cancelled" && laneKey(x) === l.key).length }));
+  const laneShown = d.tasks.filter((x) => (lane === "open" ? x.status !== "done" : laneKey(x) === lane));
+  /** Moves a task into an own column: state and date by the column's kind, then the column is stored. */
+  const moveToColumn = async (task: TaskRow, col: TaskColumn) => {
+    const drop = dropInto(task, col, placed, todayIso);
+    if (!drop) return a.say(t("This task is in Griply now."));
+    setPlaced((m) => ({ ...m, [task.id]: drop.column_id }));
+    let err: string | null = null;
+    if (drop.done === true) err = await d.setTaskStage(task.id, "done");
+    else if (drop.done === false || drop.accepted || drop.agent === false) err = await d.setTaskStage(task.id, "accepted");
+    if (!err && drop.due) err = await d.patchTask(task.id, { due_date: drop.due });
+    if (!err && d.auth === "live" && !task.id.startsWith("tmp")) await setTaskColumn(task.id, drop.column_id).catch(() => false);
+    a.say(err ?? t("Moved to “{stage}”", { stage: lanesOf(cols).find((l) => l.key === col.id)?.label ?? col.id }));
+  };
   const counts = STAGES.reduce((c, st) => ({ ...c, [st]: d.tasks.filter((x) => stageOf(x) === st).length }), {} as Record<Stage, number>);
   const shown = d.tasks.filter((x) => (stage === "open" ? x.status !== "done" : stageOf(x) === stage));
   const moveTo = (id: string, to: Stage) =>
@@ -103,6 +135,9 @@ export function useTasksModel() {
         ...(["suggested", "accepted", "agent"] as const)
           .filter((to) => to !== stageOf(task) && !!stageUpdate(task, to))
           .map((to) => ({ label: t("Move to “{stage}”", { stage: stageLabel(to) }), icon: STAGE_ICON[to], run: () => moveTo(task.id, to) })),
+        ...lanesOf(cols)
+          .filter((l) => l.column && l.key !== laneKey(task) && !task.exported_at)
+          .map((l) => ({ label: t("Move to “{stage}”", { stage: l.label }), icon: "list" as const, run: () => void moveToColumn(task, l.column!) })),
         { label: t("Edit details"), icon: "note", run: () => setEditId(task.id) },
         { label: t("Share as Markdown"), icon: "share", run: () => void share("markdown", [task]) },
         ...(task.exported_at ? [{ label: t("Undo handed over"), icon: "check" as const, run: () => void d.markTasksExported([task.id], false) }] : []),
@@ -110,7 +145,7 @@ export function useTasksModel() {
       ],
     });
   };
-  return { a, d, now, text, setText, editId, setEditId, stage, setStage, counts, shown, open, projects, projectTitle, patch, exportMenu, toggle, add, menu };
+  return { a, d, now, text, setText, editId, setEditId, stage, setStage, counts, shown, open, projects, projectTitle, patch, exportMenu, toggle, add, menu, lane, setLane, lanes, laneShown };
 }
 
 export function Tasks() {

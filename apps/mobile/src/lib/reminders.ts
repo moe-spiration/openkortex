@@ -1,4 +1,5 @@
 import { hasUnseenChange, parseWatch, type WatchState } from "@kortex/db/radar";
+import { reminderAfterDone } from "@kortex/plugins";
 import { intlLocale, t } from "../i18n";
 
 /*
@@ -63,4 +64,19 @@ export function watchLine(w: WatchState): string {
 /** "Fällig seit …" / "Am …" for a reminder row. */
 export function remindLine(iso: string, now: Date): string {
   return Date.parse(iso) <= now.getTime() ? t("Due since {when}", { when: fmt(iso) }) : t("On {when}", { when: fmt(iso) });
+}
+
+/** Local YYYY-MM-DD of an instant (phone time). */
+const localDayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/**
+ * Decision journal: the reminder after the user marked a decision's review done, the next review day after
+ * today and after the review that was due (null for every other entry, or after the last review). Same rule
+ * as the server (apps/web/src/server/plugins/decisions.ts).
+ */
+export function nextDecisionReminder(row: { type?: string | null; metadata?: unknown; remind_at?: string | null } | undefined, now = new Date()): string | null {
+  if (!row?.type) return null;
+  const today = localDayOf(now);
+  const current = row.remind_at && !Number.isNaN(Date.parse(row.remind_at)) ? localDayOf(new Date(row.remind_at)) : today;
+  return reminderAfterDone(row.type, row.metadata, current > today ? current : today);
 }

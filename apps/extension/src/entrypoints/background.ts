@@ -195,8 +195,30 @@ export default defineBackground(() => {
     void outbox.flush();
   });
 
+  /**
+   * Unpacked install updated in place (a new release copied over the loaded folder): the files on disk belong
+   * to another build. Open pages would fail on files that are gone ("file cannot be accessed"), so the
+   * extension reloads itself onto the new build. Checked on the minute alarm and at browser start.
+   */
+  const BUILD_ID = String(import.meta.env.WXT_KORTEX_BUILD_ID ?? "");
+  async function reloadOnNewBuild() {
+    if (!BUILD_ID) return;
+    try {
+      const res = await fetch(chrome.runtime.getURL("build.json"), { cache: "no-store" });
+      if (!res.ok) return;
+      const { id } = (await res.json()) as { id?: string };
+      if (id && id !== BUILD_ID) chrome.runtime.reload();
+    } catch {
+      /* folder mid-copy or a packed install without the file: try again next minute */
+    }
+  }
+  void reloadOnNewBuild();
+
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === FLUSH_ALARM) void outbox.flush();
+    if (alarm.name === FLUSH_ALARM) {
+      void reloadOnNewBuild();
+      void outbox.flush();
+    }
     if (alarm.name === POPUP_RESET_ALARM) void syncActionMode();
   });
 

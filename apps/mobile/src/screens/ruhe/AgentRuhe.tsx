@@ -144,7 +144,7 @@ export function AgentRuhe() {
     list.map((j, i) => {
       const st = stateOf(j, now);
       const steps = j.result?.steps?.length ?? 0;
-      const sub = st === "waiting" && j.result?.proposal?.labels.length ? tn(j.result.proposal.labels.length, "Confirm {n} change", "Confirm {n} changes") : `${statusText(j, st)}${j.origin === "standing" ? ` · ${t("Standing order")}` : ""}${st === "running" && steps ? ` · ${tn(steps, "{n} step", "{n} steps")}` : ""}`;
+      const sub = st === "waiting" && j.result?.proposal?.labels.length ? tn(j.result.proposal.labels.length, "Confirm {n} change", "Confirm {n} changes") : `${statusText(j, st)}${(j.origin === "standing" || j.origin === "event") ? ` · ${t("Standing order")}` : ""}${st === "running" && steps ? ` · ${tn(steps, "{n} step", "{n} steps")}` : ""}`;
       return (
         <RRow
           key={j.id}
@@ -249,7 +249,7 @@ function JobPage({ job, now, onBack, op }: { job: JobView; now: Date; onBack: ()
   const started = when(job.startedAt ?? job.createdAt);
   return (
     <ScreenScroll flush padTop={0}>
-      <DetailHeader backLabel={t("Agent")} onBack={onBack} status={<KindLine ring={st === "running" ? "running" : st} text={`${statusText(job, st)} · ${started}`} color={st === "waiting" ? th.accentInk : st === "error" ? th.crit : th.t3} />} title={job.title} subtitle={job.origin === "standing" ? t("Standing order") : undefined} />
+      <DetailHeader backLabel={t("Agent")} onBack={onBack} status={<KindLine ring={st === "running" ? "running" : st} text={`${statusText(job, st)} · ${started}`} color={st === "waiting" ? th.accentInk : st === "error" ? th.crit : th.t3} />} title={job.title} subtitle={(job.origin === "standing" || job.origin === "event") ? t("Standing order") : undefined} />
       {/* Agent arbeitet: the pictogram, large while nothing is logged yet, small above the growing log. */}
       {st === "running" && <Pictogram kind="agent" size={r?.steps?.length ? "sm" : "md"} style={{ marginTop: 8, marginBottom: 8 }} />}
       {!!r?.steps?.length &&

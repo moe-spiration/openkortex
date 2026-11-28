@@ -79,7 +79,9 @@ export interface PickedPhoto {
 }
 
 /** Photo modes of the capture sheet (English sources, shown with `t(mode)`); the pick is sent along as a hint for the vision pass. */
-export const PHOTO_MODES = [msg("Document"), "Whiteboard", msg("Photo")] as const;
+export const PHOTO_MODES = [msg("Document"), "Whiteboard", msg("Photo"), msg("Purchase")] as const;
+/** Photo mode "Purchase" (possessions plugin): the photo is read as a receipt and becomes an asset with it. */
+export const PURCHASE_MODE = 3;
 
 export interface Capture {
   id: string;
@@ -880,7 +882,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const note = [photoNote.trim(), t("Captured as {mode}", { mode })].filter(Boolean).join("\n\n");
           const title = `${mode} ${when}`;
           const id = addCapture({ title, img: { uri: photo.uri }, step: t("Uploading") });
-          void sendJob(id, { kind: "file", title, uri: photo.uri, name: photo.name, mimeType: photo.mimeType, note }, t("Photo in the Inbox · Kortex is reading it"));
+          const purchase = camMode === PURCHASE_MODE;
+          void sendJob(id, { kind: "file", title, uri: photo.uri, name: photo.name, mimeType: photo.mimeType, note, ...(purchase ? { purchase: true } : {}) }, purchase ? t("Purchase in the Inbox · Kortex reads the receipt") : t("Photo in the Inbox · Kortex is reading it"));
           setPhoto(null);
           setPhotoNote("");
           setShot(false);

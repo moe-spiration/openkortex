@@ -10,6 +10,7 @@ import { cleanTaskPatch, stageUpdate, type Stage, type TaskPatch } from "../data
 import { mergeMeta } from "../data/meta";
 import { applyWatchPatch, parseWatch, type WatchPatch } from "@kortex/db/radar";
 import { demoRemindAt } from "../data/demoRemind";
+import { nextDecisionReminder } from "../lib/reminders";
 import { cancelReminder, scheduleReminder, syncLocalReminders } from "../notify/notifications";
 import { AREAS, ENTRIES, IMG, INBOX_JOBS, JUMP, PROCESSED, type Entry, type LifeArea } from "../data/mock";
 import { linksOf, resolveWiki, wikiTitles } from "../lib/links";
@@ -17,7 +18,7 @@ import { findLifePage, LIFE_PAGE_FOLDER, lifePageTemplate, lifeTag } from "../li
 import { SPACES, backInToJump, emptyHome, homeOf, inboxOf, itemsToEntries, lifeToAreas, sortTasks, type Art, type InboxJob, type ItemRow, type JumpItem, type LiveHome, type Processed, type ReviewRow, type TaskRow } from "../data/live";
 import { DEFAULT_AUTO_PLACE_THRESHOLD, thresholdOf } from "@kortex/db/gates";
 import { clearSnapshots, readSnapshot, snapshotKey, writeSnapshot } from "../data/startCache";
-import { checkAllowed, clearFlashcards, setRead, patchItemMetadata, patchItemWatch, createNote, deleteItems, saveNote, createTask, setArchived, setTasksExported, handOverTask, updateTask, isConfigured, switchInstance, loadArchived, loadFolderItems, loadFolderPaths, loadLifePages, loadLinkedItems, findItemByTitle, loadHome, loadItems, loadLife, loadSettings, loadTasks, patchSettings, setTaskDone, signIn as apiSignIn, secureStorage, signOut as apiSignOut, supabase, updateItem } from "../api/kortex";
+import { checkAllowed, clearFlashcards, setRead, patchItemMetadata, patchItemWatch, createNote, deleteItems, saveNote, createTask, setArchived, setTasksExported, handOverTask, updateTask, isConfigured, switchInstance, loadArchived, loadFolderItems, loadFolderPaths, loadLifePages, loadLinkedItems, findItemByTitle, loadHome, loadItems, loadLife, loadSettings, loadTasks, patchSettings, retryProcessing, setTaskDone, signIn as apiSignIn, secureStorage, signOut as apiSignOut, supabase, updateItem } from "../api/kortex";
 
 /*
  * Who is signed in and the live data of the four tabs. `demo` keeps the prototype's mock data
@@ -58,6 +59,8 @@ interface Data {
   review: ReviewRow[];
   /** "Passt" / a picked folder: files the capture there as a manual placement, so it leaves the review. */
   acceptPlacement: (id: string, folder: string) => Promise<string | null>;
+  /** "Retry processing" on a failed Inbox job: queued again on the server; error text or null. */
+  retryJob: (id: string) => Promise<string | null>;
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -108,7 +111,7 @@ interface Data {
   /** Hides the flashcard deck of the Home tile; `commit` removes it from the note, `undo` brings it back. */
   deleteDeck: (itemId: string) => { commit: () => Promise<string | null>; undo: () => void };
   /** Editor: saves an existing item (id) or creates a note (null). Returns the id or an error. */
-  writeNote: (id: string | null, title: string, md: string) => Promise<{ id: string } | { error: string }>;
+  writeNote: (id: string | null, title: string, md: string, opts?: { decision?: boolean }) => Promise<{ id: string } | { error: string }>;
   /** Folder browser: every folder path of the vault. */
   loadFolders: () => Promise<{ paths: string[] } | { error: string }>;
   /** Folder browser: the entries filed directly in one folder (also those beyond the loaded page). */
@@ -421,6 +424,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
         return patchRow(id, { folder_path: folder, is_manual_placement: true }, () => updateItem(id, { folder_path: folder }));
       },
+      retryJob: async (id) => {
+        if (demo) return null;
+        const row = rowsRef.current.find((r) => r.id === id);
+        const meta = { ...((row?.metadata as Record<string, unknown> | null) ?? {}) };
+        meta.ingest = { state: "queued", retried_at: new Date().toISOString() };
+        return patchRow(id, { status: "inbox", metadata: meta as ItemRow["metadata"] }, () => retryProcessing(id));
+      },
       processed: inbox
         ? inbox.processed
         : PROCESSED.filter((p) => !demoHidden.has(p.id) && !demoArchived.has(p.id)).map((p) => ({ ...p, read: demoRead.has(p.id), pinned: demoPinned.has(p.id) })),
@@ -598,6 +608,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
           setDemoRemind((m) => ({ ...m, [id]: iso }));
           return null;
         }
+        // Decision journal: a review marked done moves on to the next review day (same rule as the server).
+        if (iso === null) iso = nextDecisionReminder(rowOf(id));
         const err = await patchRow(id, { remind_at: iso }, () => updateItem(id, { remind_at: iso }));
         // Snooze, done (cleared) and a new time re-plan the local notification; a refused write leaves it as it was.
         if (!err) {
@@ -634,7 +646,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           await patchItemWatch(id, patch);
         });
       },
-      writeNote: async (id, title, md) => {
+      writeNote: async (id, title, md, opts) => {
         if (demo) return { error: t("Nothing is saved in demo mode") };
         try {
           if (id) {
@@ -648,7 +660,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             }
             return { id };
           }
-          const created = await createNote(title, md);
+          const created = await createNote(title, md, undefined, undefined, opts?.decision ? {} : undefined);
           void refreshItems();
           return { id: created.id };
         } catch (e) {

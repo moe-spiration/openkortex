@@ -37,6 +37,9 @@ export const LUCIDE: Record<string, IconName> = {
   receipt: "receipt",
   "message-square-code": "msg",
   "layout-list": "list",
+  briefcase: "folder",
+  "folder-open": "folder",
+  scale: "flag",
 };
 
 export const typeIconName = (type: string): IconName => LUCIDE[typeIconOf(type)] ?? "note";

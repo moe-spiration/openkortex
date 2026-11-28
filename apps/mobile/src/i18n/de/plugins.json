@@ -1,0 +1,15 @@
+{
+  "On a new entry: {what}": "Bei neuem Eintrag: {what}",
+  "On every new entry": "Bei jedem neuen Eintrag",
+  "Waits for: {names}.": "Wartet auf: {names}.",
+  "Plugins": "Plugins",
+  "Connectors": "Konnektoren",
+  "Change this on the web or in the desktop app.": "Das änderst Du im Web oder in der Desktop-App.",
+  "Decision": "Entscheidung",
+  "Decision saved: Kortex asks after 3 and 6 months how it turned out": "Entscheidung gespeichert: Kortex fragt nach 3 und 6 Monaten, wie es gekommen ist",
+  "New decision · what you decide and why; options, assumptions and confidence are its properties": "Neue Entscheidung · was du entscheidest und warum; Optionen, Annahmen und Sicherheit sind ihre Eigenschaften",
+  "New decision": "Neue Entscheidung",
+  "Purchase": "Kauf",
+  "Purchase in the Inbox · Kortex reads the receipt": "Kauf in der Inbox · Kortex liest den Beleg",
+  "This task is in Griply now.": "Diese Aufgabe ist jetzt in Griply."
+}

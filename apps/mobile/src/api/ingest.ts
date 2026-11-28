@@ -68,6 +68,8 @@ export interface FileIngestOptions {
   tags?: string[];
   title?: string;
   note?: string;
+  /** Purchase photo: sent as `purchase=1` with `type_hint=receipt` (the server reads it as a receipt and creates the asset). */
+  purchase?: boolean;
 }
 
 export type IngestKind = IngestRequest["kind"] | "file";
@@ -297,6 +299,10 @@ export function createApiClient(deps: ApiDeps): ApiClient {
         if (options.title) form.append("title", options.title);
         if (options.note) form.append("note", options.note);
         options.tags?.forEach((tag) => form.append("tags", tag));
+        if (options.purchase) {
+          form.append("purchase", "1");
+          form.append("type_hint", "receipt");
+        }
         // No Content-Type: fetch adds the multipart boundary itself.
         return { body: form, headers: {} };
       });

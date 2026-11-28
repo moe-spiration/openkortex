@@ -32,7 +32,7 @@ export async function sendCapture(job: QueueJob, onStep?: (s: string) => void): 
         type_hint: "voice",
       };
     } else if (job.kind === "file") {
-      const r = await api().ingestFile({ uri: job.uri, name: job.name, mimeType: job.mimeType }, { title: job.title, ...(job.note ? { note: job.note } : {}) });
+      const r = await api().ingestFile({ uri: job.uri, name: job.name, mimeType: job.mimeType }, { title: job.title, ...(job.note ? { note: job.note } : {}), ...(job.purchase ? { purchase: true } : {}) });
       if (r.ok) return { result: "ok", duplicate: r.duplicate };
       return { result: isRetryable(r) ? "retry" : "drop", error: r.error.message };
     } else req = job.req;

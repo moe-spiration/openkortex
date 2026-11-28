@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "wxt";
 import product from "../../packages/i18n/product.json";
 
@@ -9,7 +10,15 @@ const NAME = product.name;
 // A private deployment preconfigures its builds through kortex.instance.json in the repository root
 // (or WXT_KORTEX_DEFAULT_URL); without either the extension asks for its Kortex on the options page.
 const instanceFile = new URL("../../kortex.instance.json", import.meta.url);
-const fromInstance = existsSync(instanceFile) ? (JSON.parse(readFileSync(instanceFile, "utf8")) as { webUrl?: string }).webUrl : undefined;
+const instance = existsSync(instanceFile) ? (JSON.parse(readFileSync(instanceFile, "utf8")) as { webUrl?: string; extensionKey?: string }) : {};
+const fromInstance = instance.webUrl;
+// Fixed extension id for unpacked installs: a new folder (each release zip) would otherwise be a new extension
+// with empty storage, so the clipper "loses" its token and settings after every update.
+const extensionKey = (process.env.WXT_KORTEX_EXTENSION_KEY?.trim() || instance.extensionKey || "").trim();
+// Build id, also written to build.json: the background reloads the extension when the files on disk change
+// (an unpacked update copied over the loaded folder), instead of pages failing on files that are gone.
+const buildId = `${Date.now().toString(36)}`;
+process.env.WXT_KORTEX_BUILD_ID = buildId;
 const defaultUrl = (process.env.WXT_KORTEX_DEFAULT_URL?.trim() || fromInstance || "").trim().replace(/\/+$/, "");
 process.env.WXT_KORTEX_DEFAULT_URL = defaultUrl;
 
@@ -17,6 +26,11 @@ export default defineConfig({
   srcDir: "src",
   modules: ["@wxt-dev/module-react"],
   vite: () => ({ plugins: [tailwindcss()] }),
+  hooks: {
+    "build:done": (wxt) => {
+      writeFileSync(join(wxt.config.outDir, "build.json"), JSON.stringify({ id: buildId }));
+    },
+  },
   manifest: ({ browser }) => ({
     name: NAME,
     short_name: NAME,
@@ -38,5 +52,6 @@ export default defineConfig({
       "open-manager": { suggested_key: { default: "Alt+T" }, description: "__MSG_commandOpenManager__" },
     },
     action: { default_title: `${NAME} Clipper (Alt+K)` },
+    ...(extensionKey && browser !== "firefox" ? { key: extensionKey } : {}),
   }),
 });
