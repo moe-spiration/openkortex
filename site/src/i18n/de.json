@@ -280,5 +280,16 @@
   "sys.ask": "Fragen",
   "sys.mcpAsk": "Was habe ich zu Sync-Konflikten gespeichert?",
   "sys.mcpHits": "3 Einträge",
-  "sys.mcpSaved": "Entscheidung: Konfliktkopie behalten"
+  "sys.mcpSaved": "Entscheidung: Konfliktkopie behalten",
+  "nav.docs": "Doku",
+  "docs.navLabel": "Seiten der Dokumentation",
+  "docs.menu": "Alle Seiten",
+  "docs.filter": "Seiten filtern",
+  "docs.toc": "Auf dieser Seite",
+  "docs.prev": "Zurück",
+  "docs.next": "Weiter",
+  "docs.pager": "Vorige und nächste Seite",
+  "docs.edit": "Diese Seite auf GitHub bearbeiten",
+  "docs.planned": "geplant",
+  "docs.plannedLead": "Geplant: Diese Seite beschreibt etwas, das noch nicht gebaut ist. Namen und Details können sich noch ändern."
 }

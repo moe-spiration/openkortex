@@ -70,6 +70,15 @@ scenes as GIFs, saves the platform overview (`screen-platforms.jpg`) and copies 
 in dark and light (`-light`), for `<picture>` in the README. It needs ffmpeg on PATH. New or changed pictures have to
 be approved for the export (`node scripts/oss-export.mjs --check --approve-binaries site/readme/`).
 
+## Documentation
+
+`docs/` holds the online documentation, served at `/docs/`: one Markdown file per page with a
+`title` and `description` in the frontmatter, and `docs/nav.json` for the sections and their order.
+`scripts/docs.mjs` renders them into `src/docs.html` with `scripts/markdown.mjs` (no dependencies, no
+raw HTML); relative `.md` links become page addresses and `repo:<path>` links point to the repository.
+A broken link, a page without a title or a page missing from `nav.json` fails the build. Rules for
+what goes where and when to update: `docs/develop/docs.md`.
+
 ## Hosting (Cloudflare Pages)
 
 The site is uploaded to Cloudflare Pages (free plan) by Direct Upload: the build needs Playwright

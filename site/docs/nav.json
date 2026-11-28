@@ -1,0 +1,18 @@
+{
+  "//": "Order of the documentation pages (site/docs). Every .md file has to be listed exactly once; a test checks it. Page ids are paths without .md.",
+  "sections": [
+    { "title": "Start", "pages": ["index", "concepts"] },
+    {
+      "title": "Use OpenKortex",
+      "pages": ["user/first-steps", "user/capture", "user/organize", "user/write", "user/find-and-ask", "user/agent", "user/tasks-and-journal", "user/apps", "user/vault", "user/settings"]
+    },
+    { "title": "Install and run", "pages": ["install/index", "install/apps", "install/ai-providers", "install/agents", "install/operations"] },
+    {
+      "title": "Architecture",
+      "pages": ["architecture/overview", "architecture/data-model", "architecture/ingestion", "architecture/ai-routing", "architecture/sync", "architecture/mcp", "architecture/security"]
+    },
+    { "title": "Develop", "pages": ["develop/setup", "develop/codebase", "develop/conventions", "develop/contributing", "develop/docs"] },
+    { "title": "Extend", "pages": ["plugins/index", "plugins/ingestion-adapter", "plugins/item-type", "plugins/plugin-api"] },
+    { "title": "Reference", "pages": ["reference/mcp-tools", "reference/ingest-api", "reference/vault-format", "reference/glossary"] }
+  ]
+}
