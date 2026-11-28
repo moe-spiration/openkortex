@@ -19,6 +19,7 @@
     "@expo/metro-runtime": "~58.0.15",
     "@kortex/db": "workspace:*",
     "@kortex/i18n": "workspace:*",
+    "@kortex/plugins": "workspace:*",
     "@kortex/theme-packs": "workspace:*",
     "@kortex/ui": "workspace:*",
     "@react-native-async-storage/async-storage": "2.2.0",

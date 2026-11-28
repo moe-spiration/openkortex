@@ -35,7 +35,14 @@
     "./gates": "./src/gates.ts",
     "./tasks": "./src/tasks.ts",
     "./radar": "./src/radar.ts",
-    "./type-registry": "./src/type-registry.ts"
+    "./type-registry": "./src/type-registry.ts",
+    "./filing": "./src/filing.ts",
+    "./sensitive": "./src/sensitive.ts",
+    "./source-ref": "./src/source-ref.ts",
+    "./file-memory": "./src/file-memory.ts",
+    "./vault-options": "./src/vault-options.ts",
+    "./task-board": "./src/task-board.ts",
+    "./possessions": "./src/possessions.ts"
   },
   "devDependencies": {
     "vitest": "^5.0.5"
