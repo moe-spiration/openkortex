@@ -1,3 +1,5 @@
+import { DOSSIER_SECTIONS, DOSSIER_TYPES as PLUGIN_DOSSIER_TYPES } from "@kortex/plugins";
+
 /*
  * Living dossiers (Lebende Akten): the entry of a person, company or project carries three sections
  * in plain Markdown. "Where things stand" and "Open points" are kept up to date by the agent, "My
@@ -9,15 +11,12 @@ export type DossierKey = "state" | "open" | "own";
 /** The sections the agent may write. */
 export type AgentDossierKey = Exclude<DossierKey, "own">;
 
-export const DOSSIER_TYPES = ["person", "organization", "project"] as const;
+// Types and headings come from the plugin's manifest (packages/plugins, Living dossiers).
+export const DOSSIER_TYPES = PLUGIN_DOSSIER_TYPES;
 export const isDossierType = (type: string): boolean => (DOSSIER_TYPES as readonly string[]).includes(type);
 
-export const DOSSIER_HEADINGS: Record<DossierKey, { en: string; de: string }> = {
-  state: { en: "Where things stand", de: "Stand der Dinge" },
-  open: { en: "Open points", de: "Offene Punkte" },
-  own: { en: "My notes", de: "Eigene Notizen" },
-};
-const ORDER: readonly DossierKey[] = ["state", "open", "own"];
+export const DOSSIER_HEADINGS = Object.fromEntries(DOSSIER_SECTIONS.map((s) => [s.key, s.headings])) as Record<DossierKey, { en: string; de: string }>;
+const ORDER: readonly DossierKey[] = DOSSIER_SECTIONS.map((s) => s.key as DossierKey);
 
 const norm = (s: string) =>
   s

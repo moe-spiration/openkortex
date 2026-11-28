@@ -2,11 +2,14 @@ import { t } from "@/i18n";
 import { generateText } from "ai";
 import { z } from "zod";
 import { fetchPageSnapshot, modelFor, type CatalogModel, type FetchLike, type ModelRouter, type PageSnapshot } from "@kortex/ai-core";
-import type { Json } from "@kortex/db";
+import { isSensitive, loadSensitiveSets, type Json, type SensitiveSets } from "@kortex/db";
+import { budgetShare } from "@kortex/plugins";
 import { WATCH_BLOCKED, isWatchableUrl, parseWatch, watchDue, type WatchState } from "@/lib/radar";
 import { modelSettingsFor } from "../chat/handler";
 import type { ServerDeps } from "../deps";
-import { budgetStatus, withUsageContext } from "../limits/usage";
+import { pluginBudgetExceeded, withUsageContext } from "../limits/usage";
+import { inChunks } from "../id-chunks";
+import { loadPluginsStates, userPlugins } from "../plugins/state";
 import { getUserSettings } from "../repo";
 import { runWithLocale } from "@/i18n/server";
 import { userLocale } from "../locale";
@@ -20,6 +23,9 @@ import { diffSystem, appendChangeEntry, countSummary, diffPrompt, diffSnapshots,
  * user's `summarize` route (one cheap call; without budget or on failure a line count) in metadata.watch.last_diff
  * and a bullet in the item's "## Änderungen" section. A page that blocks us is marked
  * `status: "nicht beobachtbar"` with the reason and is retried at the next interval. Never silent.
+ * Radar is a plugin (packages/plugins): users who switched it off are skipped, its summaries count
+ * against its share of the daily budget, and watched entries in a sensitive folder or with a
+ * sensitive tag are not checked.
  */
 
 export const CronRadarRequestSchema = z.object({
@@ -61,7 +67,11 @@ interface WatchedRow {
   content_md: string;
   source_url: string | null;
   metadata: Record<string, unknown> | null;
+  folder_path?: string | null;
+  tags?: string[] | null;
 }
+
+const RADAR = "radar";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
 
@@ -87,19 +97,35 @@ export async function runRadar(deps: ServerDeps, req: CronRadarRequest, radar: R
   if (req.user_ids?.length) allowed = allowed.in("user_id", req.user_ids);
   const { data: users, error } = await allowed;
   if (error) throw new Error(`radar: load allowlist: ${error.message}`);
-  const ids = (users ?? []).map((u) => u.user_id as string);
+  const allowedIds = (users ?? []).map((u) => u.user_id as string);
+  const states = await loadPluginsStates(svc, allowedIds);
+  const plugin = new Map(allowedIds.map((id) => [id, userPlugins(states.get(id) ?? {}).get(RADAR)]));
+  const ids = allowedIds.filter((id) => plugin.get(id)?.enabled);
   if (!ids.length) return { ok: true, now: now.toISOString(), checked: 0, results: [] };
 
-  const { data: rows, error: rErr } = await svc
-    .from("knowledge_items")
-    .select("id,user_id,title,content_md,source_url,metadata")
-    .in("user_id", ids)
-    .eq("metadata->watch->>enabled", "true")
-    .neq("status", "archived")
-    .limit(500);
+  const { data: rows, error: rErr } = await inChunks(
+    ids,
+    (slice) =>
+      svc
+        .from("knowledge_items")
+        .select("id,user_id,title,content_md,source_url,metadata,folder_path,tags")
+        .in("user_id", slice)
+        .eq("metadata->watch->>enabled", "true")
+        .neq("status", "archived")
+        .limit(500),
+    500,
+  );
   if (rErr) throw new Error(`radar: load watched items: ${rErr.message}`);
 
-  const due = ((rows ?? []) as WatchedRow[])
+  const watched = (rows ?? []) as WatchedRow[];
+  // Fail closed: a user whose sensitive sets cannot be read is skipped this round.
+  const sensitive = new Map<string, SensitiveSets | null>();
+  for (const userId of new Set(watched.map((r) => r.user_id))) sensitive.set(userId, await loadSensitiveSets(svc, userId).catch(() => null));
+  const due = watched
+    .filter((row) => {
+      const sets = sensitive.get(row.user_id);
+      return !!sets && !isSensitive(row, sets);
+    })
     .map((row) => ({ row, watch: parseWatch(row.metadata) }))
     .filter((x): x is { row: WatchedRow; watch: WatchState } => !!x.watch && (req.force || watchDue(x.watch, now)))
     // Never-checked first, then the longest waiting.
@@ -118,8 +144,8 @@ export async function runRadar(deps: ServerDeps, req: CronRadarRequest, radar: R
     let p = routers.get(userId);
     if (!p) {
       p = (async () => {
-        const budget = await budgetStatus(deps, userId).catch(() => null);
-        if (budget?.exceeded) return { models: null, exceeded: true };
+        const r = plugin.get(userId);
+        if (await pluginBudgetExceeded(deps, userId, RADAR, r ? budgetShare(r) : 1).catch(() => false)) return { models: null, exceeded: true };
         const settings = await getUserSettings(svc, userId);
         return { models: deps.createModels(modelSettingsFor(settings, undefined, cat), cat), exceeded: false };
       })().catch(() => ({ models: null, exceeded: false }));
@@ -187,7 +213,7 @@ export async function runRadar(deps: ServerDeps, req: CronRadarRequest, radar: R
       const { models } = await modelsFor(row.user_id, catalog);
       if (models) {
         try {
-          const r = await withUsageContext({ userId: row.user_id }, () =>
+          const r = await withUsageContext({ userId: row.user_id, plugin: RADAR }, () =>
             generateText({ model: modelFor(models, "summarize"), system: diffSystem(), prompt: diffPrompt(row.title, diff), temperature: 0.2 }),
           );
           if (r.text.trim()) summary = r.text.trim().replace(/\s+/g, " ").slice(0, 400);

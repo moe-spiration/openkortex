@@ -1,6 +1,8 @@
 import { json } from "../api-error";
 import { preflight, route, type DepsProvider } from "../route";
 import { parseWatch, hasUnseenChange } from "@/lib/radar";
+import { DECISION_TYPE } from "@kortex/plugins";
+import { t } from "@/i18n";
 
 /*
  * GET /api/reminders/due — everything a client should tell the user about right now, for web, desktop and
@@ -27,6 +29,7 @@ export interface DueItem {
 interface Row {
   id: string;
   title: string;
+  type?: string;
   source_url: string | null;
   remind_at: string | null;
   metadata: Record<string, unknown> | null;
@@ -39,7 +42,7 @@ export function createDueHandlers(getDeps: DepsProvider) {
     GET: route(getDeps, async ({ auth, deps }) => {
       const now = deps.now();
       const base = () =>
-        auth.client.from("knowledge_items").select("id,title,source_url,remind_at,metadata").eq("user_id", auth.userId).neq("status", "archived");
+        auth.client.from("knowledge_items").select("id,title,type,source_url,remind_at,metadata").eq("user_id", auth.userId).neq("status", "archived");
 
       const [rem, rad] = await Promise.all([
         base().not("remind_at", "is", null).lte("remind_at", now.toISOString()).order("remind_at", { ascending: true }).limit(LIMIT),
@@ -51,7 +54,9 @@ export function createDueHandlers(getDeps: DepsProvider) {
       const items: DueItem[] = [];
       for (const r of (rem.data ?? []) as Row[]) {
         if (!r.remind_at) continue;
-        items.push({ id: r.id, title: r.title, remind_at: r.remind_at, kind: "reminder", ...(r.source_url ? { url: r.source_url } : {}) });
+        // A decision asks its review question (decision journal).
+        const title = r.type === DECISION_TYPE ? t("{title}: how did it turn out?", { title: r.title }) : r.title;
+        items.push({ id: r.id, title, remind_at: r.remind_at, kind: "reminder", ...(r.source_url ? { url: r.source_url } : {}) });
       }
       for (const r of (rad.data ?? []) as Row[]) {
         const w = parseWatch(r.metadata);

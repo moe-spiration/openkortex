@@ -59,9 +59,11 @@ interface Props {
   objects: KnowledgeItem[];
   full: boolean;
   onTitle: (title: string) => void;
+  /** Panels the note page shows too (e.g. references to a connected tool), after the history. */
+  panels?: ReactNode;
 }
 
-export const ObjectDossier = memo(function ObjectDossier({ item, md, groups, objects, full, onTitle }: Props) {
+export const ObjectDossier = memo(function ObjectDossier({ item, md, groups, objects, full, onTitle, panels }: Props) {
   const { setContent } = useNotes();
   const { openNote, showToast } = useShell();
   const chat = useCopilotChat();
@@ -219,6 +221,8 @@ export const ObjectDossier = memo(function ObjectDossier({ item, md, groups, obj
             </ol>
           </Section>
         )}
+
+        {panels}
 
         <OwnNotes item={item} md={md} onSave={(next) => setContent(item.id, next)} />
       </div>

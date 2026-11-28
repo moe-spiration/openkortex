@@ -1,6 +1,7 @@
 import { t } from "@/i18n";
 import { z } from "zod";
 import { PACK_IDS } from "@kortex/theme-packs";
+import { pluginById, settingsSchema } from "@kortex/plugins";
 import { ACCENTS } from "@/lib/shell/accent";
 import { HabitsSchema } from "./habits";
 
@@ -26,6 +27,7 @@ export const USER_SETTINGS_WRITABLE = [
   "auto_place_threshold",
   "theme_pack",
   "accent",
+  "plugins",
 ] as const;
 export type WritableSettingsKey = (typeof USER_SETTINGS_WRITABLE)[number];
 
@@ -69,15 +71,65 @@ export const UserSettingsPatchSchema = z
       z.enum(ACCENTS.map((a) => a.id) as [string, ...string[]]),
       z.string().regex(/^#[0-9a-fA-F]{6}$/),
     ]),
+    // Plugin state (packages/plugins): { id: { enabled?, settings? } }, only plugins of this build,
+    // settings checked against the plugin's schema.
+    plugins: z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9-]{0,40}$/),
+        z.strictObject({ enabled: z.boolean().optional(), settings: z.record(z.string(), z.unknown()).optional() }),
+      )
+      .superRefine((state, ctx) => {
+        for (const [id, entry] of Object.entries(state)) {
+          const plugin = pluginById(id);
+          if (!plugin) {
+            ctx.addIssue({ code: "custom", path: [id], message: "unknown plugin" });
+            continue;
+          }
+          if (!entry.settings) continue;
+          const r = settingsSchema(plugin).partial().strict().safeParse(entry.settings);
+          // The plugin's own message (e.g. a sensitive folder line that protects nothing), else a generic one.
+          const custom = r.success ? undefined : r.error.issues.find((i) => i.code === "custom")?.message;
+          if (!r.success) ctx.addIssue({ code: "custom", path: [id, "settings"], message: custom ?? "invalid settings" });
+        }
+      }),
   })
   .partial();
 export type UserSettingsPatch = z.infer<typeof UserSettingsPatchSchema>;
 
 export type PatchCheck = { ok: true; patch: UserSettingsPatch } | { ok: false; error: string };
 
+const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
 /**
- * Validates a settings patch from the client. Unknown or protected keys are an error (not silently
- * dropped), so a wrong call shows up instead of looking saved. An empty patch is valid.
+ * The plugin state without what this build does not know: plugins that are not in its catalog,
+ * entry keys other than enabled/settings and settings keys the plugin's schema has no field for.
+ * The client sends the whole stored state back, so a plugin that left the build (or a field that
+ * left a plugin) must not block every later save. Values of known fields are still validated.
+ */
+export function withoutUnknownPlugins(raw: unknown): unknown {
+  const state = rec(raw);
+  if (!state) return raw;
+  const out: Record<string, unknown> = {};
+  for (const [id, value] of Object.entries(state)) {
+    const plugin = pluginById(id);
+    const entry = rec(value);
+    if (!plugin || !entry) continue;
+    const clean: Record<string, unknown> = {};
+    if ("enabled" in entry) clean.enabled = entry.enabled;
+    const settings = rec(entry.settings);
+    if (settings) {
+      const shape = settingsSchema(plugin).shape as Record<string, unknown>;
+      clean.settings = Object.fromEntries(Object.entries(settings).filter(([k]) => k in shape));
+    } else if ("settings" in entry) clean.settings = entry.settings;
+    out[id] = clean;
+  }
+  return out;
+}
+
+/**
+ * Validates a settings patch from the client. Unknown or protected columns are an error (not
+ * silently dropped), so a wrong call shows up instead of looking saved; inside `plugins`, what the
+ * build does not know is dropped (see withoutUnknownPlugins). An empty patch is valid.
  */
 export function checkUserSettingsPatch(raw: unknown): PatchCheck {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
@@ -85,12 +137,15 @@ export function checkUserSettingsPatch(raw: unknown): PatchCheck {
   const allowed = new Set<string>(USER_SETTINGS_WRITABLE);
   const blocked = Object.keys(raw).filter((k) => !allowed.has(k));
   if (blocked.length) return { ok: false, error: t("Cannot be changed: {keys}", { keys: blocked.join(", ") }) };
-  const r = UserSettingsPatchSchema.safeParse(raw);
+  const input = "plugins" in raw ? { ...raw, plugins: withoutUnknownPlugins((raw as { plugins?: unknown }).plugins) } : raw;
+  const r = UserSettingsPatchSchema.safeParse(input);
   if (!r.success) {
     const issue = r.error.issues[0];
+    // A plugin's own message (e.g. a sensitive folder line that would protect nothing) is shown as it is.
+    const own = issue?.code === "custom" && issue.message !== "invalid settings" && issue.message !== "unknown plugin" ? issue.message : null;
     return {
       ok: false,
-      error: issue?.path.length ? t("Invalid value for {field}", { field: issue.path.join(".") }) : t("Invalid value"),
+      error: own ?? (issue?.path.length ? t("Invalid value for {field}", { field: issue.path.join(".") }) : t("Invalid value")),
     };
   }
   return { ok: true, patch: r.data };

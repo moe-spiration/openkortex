@@ -147,7 +147,7 @@ function InsightsBody({ d, live }: { d: InsightsData; live: boolean }) {
         </header>
       )}
 
-      <Recommendations d={d} s={rec} h={handlers} />
+      {d.impulses !== "twin" && <Recommendations d={d} s={rec} h={handlers} />}
       <Kpis d={d} range={range} />
       <EnergyInsights d={d} live={live} range={range} />
 

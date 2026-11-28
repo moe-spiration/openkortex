@@ -1,7 +1,7 @@
 "use server";
 
 import { runAction, type ActionResult } from "@/server/settings/run";
-import { createToken, deleteToken, listTokens, revokeToken } from "./store";
+import { createToken, deleteToken, listTokens, revokeToken, setTokenMcpScopes } from "./store";
 import type { ApiTokenRow } from "./tokens";
 
 /* Server actions of Settings → Persönliche API-Tokens. They run as the signed-in user (RLS). */
@@ -29,14 +29,21 @@ export async function listApiTokens(): Promise<ActionResult<TokenListing>> {
 export async function createApiToken(
   name: string,
   expiresInDays?: number | null,
-  options: { search?: boolean; ask?: boolean; sync?: boolean } = {},
+  options: { ingest?: boolean; search?: boolean; ask?: boolean; sync?: boolean; mcp?: string[] } = {},
 ): Promise<ActionResult<{ token: string; row: ApiTokenRow }>> {
+  const ingest = typeof options.ingest === "boolean" ? options.ingest : undefined;
   const search = options.search === true;
   const ask = options.ask ?? search;
   const sync = options.sync === true;
+  const mcp = Array.isArray(options.mcp) ? options.mcp : [];
   return runAction("api token create", ({ client, userId }) =>
-    createToken(client, userId, name, new Date(), { expiresInDays, search, ask, sync }),
+    createToken(client, userId, name, new Date(), { expiresInDays, ...(ingest !== undefined && { ingest }), search, ask, sync, mcp }),
   );
+}
+
+/** Changes only the MCP scopes of a token ("mcp:read", ...); anything else in the list is ignored. */
+export async function setApiTokenMcpScopes(id: string, mcp: string[]): Promise<ActionResult<ApiTokenRow>> {
+  return runAction("api token mcp scopes", ({ client, userId }) => setTokenMcpScopes(client, userId, id, Array.isArray(mcp) ? mcp : []));
 }
 
 export async function revokeApiToken(id: string): Promise<ActionResult<null>> {

@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
-import { BellRing, Check, ExternalLink, Sparkles, Trash2, X } from "lucide-react";
+import { BellRing, Check, ExternalLink, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { ContextMenu, isContextMenuKey, menuFor, useContextMenu, type ActionId } from "@kortex/ui";
 import { Ico } from "@/components/shell/icons";
 import { Pictogram } from "@/components/motion/Pictogram";
 import { TypeIcon } from "@/components/note/icons";
 import { INBOX_ACTIVE, INBOX_TARGET_FOLDERS, MOCK_TODAY, NOTES, OBJECT_ITEMS, isLiveData, type ItemType, type KnowledgeItem, type NoteSummary } from "@/lib/workspace-data";
 import type { InboxKind, InboxTarget } from "@/lib/mock/views";
-import { deleteItems, setArchived } from "@/lib/api/actions";
+import { deleteItems, retryProcessing, setArchived } from "@/lib/api/actions";
 import { todayIso } from "@/lib/date/today";
 import { useNotes } from "@/lib/notes/store";
 import { isDueOn } from "@/lib/reminders";
@@ -86,9 +87,32 @@ export function InboxView() {
   const { review, rows } = inbox;
   // Items deleted from "In Bearbeitung" (hidden at once, deleted after the undo window).
   const [goneJobs, setGoneJobs] = useState<ReadonlySet<string>>(new Set());
+  // Failed entries sent through "Retry processing": shown as queued until the next snapshot.
+  const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
+  const router = useRouter();
   const working = useMemo(
-    () => [...captures, ...INBOX_ACTIVE.filter((a) => !captures.some((c) => c.itemId && c.itemId === a.itemId))].filter((a) => !(a.itemId && goneJobs.has(a.itemId))),
-    [captures, goneJobs],
+    () =>
+      [...captures, ...INBOX_ACTIVE.filter((a) => !captures.some((c) => c.itemId && c.itemId === a.itemId))]
+        .filter((a) => !(a.itemId && goneJobs.has(a.itemId)))
+        .map((a) => (a.failed && a.itemId && retried.has(a.itemId) ? { ...a, failed: false, step: t("In the queue"), pct: 10 } : a)),
+    [captures, goneJobs, retried],
+  );
+  /** "Retry processing" on a failed entry: queued again on the server, the row turns back into progress. */
+  const retryJob = useCallback(
+    (itemId: string, title: string) => {
+      setRetried((s) => new Set(s).add(itemId));
+      if (!isLiveData()) return showToast(t("“{title}” is being processed again", { title }));
+      void retryProcessing(itemId).then((r) => {
+        if (!r.ok) {
+          setRetried((s) => new Set([...s].filter((x) => x !== itemId)));
+          showToast(t("{what} not saved: {error}", { what: t("Retry processing"), error: r.error }));
+          return;
+        }
+        showToast(t("“{title}” is being processed again", { title }));
+        router.refresh();
+      });
+    },
+    [router, showToast],
   );
   /** A job (a meeting handed over by the Windows app, a stuck capture): delete with undo. */
   const deleteJob = useCallback(
@@ -305,6 +329,7 @@ export function InboxView() {
             onDiscard={(r) => dismiss(r, "delete")}
             onOpen={(id) => openNote(id)}
             onDeleteJob={deleteJob}
+            onRetryJob={retryJob}
             onContextMenu={(r, e) => cm.bind(r.id).onContextMenu(e)}
           />
         </>
@@ -335,11 +360,20 @@ export function InboxView() {
               <span className="fs-ttl">{a.title}</span>
               <span className="fs-sub">{a.step}</span>
             </span>
-            <span className="fs-bar" role="progressbar" aria-label={`${a.title}: ${a.pct} %`} aria-valuenow={a.pct} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${a.pct}%` }} />
-            </span>
+            {a.failed ? (
+              <span className="fs-ib-failed">{t("Failed")}</span>
+            ) : (
+              <span className="fs-bar" role="progressbar" aria-label={`${a.title}: ${a.pct} %`} aria-valuenow={a.pct} aria-valuemin={0} aria-valuemax={100}>
+                <i style={{ width: `${a.pct}%` }} />
+              </span>
+            )}
             {a.itemId ? (
               <span className="fs-ib-jobacts">
+                {a.failed && (
+                  <button type="button" className="tc-ibtn tc-ibtn--sm" aria-label={t("Retry processing “{title}”", { title: a.title })} title={t("Retry processing")} onClick={() => retryJob(a.itemId!, a.title)}>
+                    <RotateCcw aria-hidden className="kx-ico" />
+                  </button>
+                )}
                 <button type="button" className="tc-ibtn tc-ibtn--sm" aria-label={t("Open “{title}”", { title: a.title })} title={tx("verb", "Open")} onClick={() => openNote(a.itemId!)}>
                   <ExternalLink aria-hidden className="kx-ico" />
                 </button>

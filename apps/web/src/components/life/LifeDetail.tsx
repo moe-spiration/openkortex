@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useGriplyOn } from "@/lib/settings/store";
 import { useMemo, type CSSProperties } from "react";
 import { Img } from "@/components/home/Img";
 import { NoteBody } from "@/components/note/NoteBody";
@@ -17,7 +18,7 @@ import { lifeTopic } from "@/lib/theme/topics";
 import { NOTE_TYPES, noteById } from "@/lib/workspace-data";
 import { GriplyPanel } from "./GriplyPanel";
 import { LIco } from "./icons";
-import { feature, getLocale, t, tn } from "@/i18n";
+import { getLocale, t, tn } from "@/i18n";
 
 /**
  * One Life Area as a page: the hero, then the area's own note in the normal editor (vision, ideas, images;
@@ -36,6 +37,8 @@ export function LifeDetail({
   onBack: () => void;
   onOpen: (id: string) => void;
 }) {
+  // The Griply connector: part of this edition and switched on (Settings > Connectors).
+  const griplyOn = useGriplyOn();
   const { items, createNote, createSubpage } = useNotes();
   const all = useMemo(() => Object.values(items), [items]);
   const page = useMemo(() => findLifePage(all, a.key), [all, a.key]);
@@ -127,7 +130,7 @@ export function LifeDetail({
         </div>
 
         <aside className="lf-page-rail">
-          {feature("griply") && <GriplyPanel areaKey={a.key} areaName={a.name} />}
+          {griplyOn && <GriplyPanel areaKey={a.key} areaName={a.name} />}
 
           <section className="lf-panel">
             <span className="kx-eyebrow">{t("Subpages")}</span>

@@ -129,16 +129,28 @@ export type CommandId =
   | "aufraeumen"
   | "entwurf"
   | "woche"
-  | "akte";
+  | "akte"
+  | "schaden"
+  | "thema"
+  | "entscheidung"
+  | "dateien";
 
 /** Slash commands that hand the request to an agent skill (POST /api/chat with `skill`). */
-export const COMMAND_SKILL: Partial<Record<CommandId, "briefing" | "research" | "tidy" | "draft" | "week" | "dossier">> = {
+export const COMMAND_SKILL: Partial<Record<CommandId, "briefing" | "research" | "tidy" | "draft" | "week" | "dossier" | "claim" | "topic" | "file-tidy">> = {
   briefing: "briefing",
   recherche: "research",
   aufraeumen: "tidy",
   entwurf: "draft",
   woche: "week",
   akte: "dossier",
+  schaden: "claim",
+  thema: "topic",
+  dateien: "file-tidy",
+};
+
+/** Commands that belong to a plugin without being an agent skill: hidden while that plugin is off. */
+export const COMMAND_PLUGIN: Partial<Record<CommandId, string>> = {
+  entscheidung: "decisions",
 };
 
 export interface OrbitCommand {
@@ -199,6 +211,12 @@ export const ORBIT_COMMANDS: readonly OrbitCommand[] = [
   command("entwurf", { en: "draft", de: "entwurf" }, () => t("Agent: draft a mail or text in your tone"), { icon: "orbit-sparkles", arg: true }),
   command("woche", { en: "week", de: "woche" }, () => t("Agent: weekly review with open loops"), { icon: "orbit-sparkles" }),
   command("akte", { en: "dossier", de: "akte" }, () => t("Agent: bring a dossier up to date"), { icon: "orbit-sparkles", arg: true }),
+  command("schaden", { en: "claim", de: "schaden" }, () => t("Agent: gather everything for a damage claim"), { icon: "orbit-sparkles", arg: true }),
+  command("thema", { en: "topic", de: "thema" }, () => t("Agent: bring a topic page up to date"), { icon: "orbit-sparkles", arg: true }),
+  // Decision journal: a new decision with follow-ups after 3 and 6 months (server/plugins/decisions.ts).
+  command("entscheidung", { en: "decision", de: "entscheidung" }, () => t("Record a decision, Kortex asks after 3 and 6 months"), { icon: "file-plus", arg: true }),
+  // File memory: clearer names and places for files in the local folders, each one only after the OK.
+  command("dateien", { en: "files", de: "dateien" }, () => t("Agent: tidy up files in a local folder (you confirm each one)"), { icon: "orbit-sparkles", arg: true }),
 ];
 
 const isCommandWord = (c: OrbitCommand, typed: string) => c.words.includes(typed);

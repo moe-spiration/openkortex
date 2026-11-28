@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useGriplyOn } from "@/lib/settings/store";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -25,9 +26,9 @@ import {
   Target,
   X,
 } from "lucide-react";
-import type { Stage, RuheColumn } from "@/lib/tasks-board";
+import type { Stage } from "@/lib/tasks-board";
 import type { ActionItem } from "@/lib/mock/views";
-import { feature, t, tx } from "@/i18n";
+import { t, tx } from "@/i18n";
 import { RuhePop } from "./RuhePop";
 import { KbdHints, LocationBar, ViewBar } from "@/components/shell/Bars";
 import { LazyItems } from "./useIncremental";
@@ -35,20 +36,27 @@ import { EmptyPic } from "@/components/motion/EmptyPic";
 
 /*
  * Aufgaben in the Ruhe look (2026-11-27, mockup screen "aufgaben"): location bar "Aufgaben", a view bar with
- * Board / Liste / Woche on the left and Filter / Anzeige on the right, and the board with four columns Offen / Heute /
- * In Arbeit / Erledigt (lib/tasks-board.ts ruheColumnOf). Compact cards: title on one line, a meta line with due day,
+ * Board / Liste / Woche on the left and Filter / Anzeige on the right, and the board (plan 2026-11-25, decision 2):
+ * Suggestions | the user's own columns (default Open / Today / Done) | With the agent | In Griply
+ * (@kortex/db/task-board laneOf). Compact cards: title on one line, a meta line with due day,
  * source and the stage mark ("Vorschlag", "Griply", "Agent"); the moves of a stage appear on hover. TasksView keeps the
  * state, the server calls and the filters; this file is markup. Styles: packages/ui/src/styles/ruhe-tasks.css.
  */
 
 export type TasksRuheView = "board" | "list" | "week";
 
+/** Glyph of a lane: an own column's kind, or one of the fixed lanes. */
+export type LaneGlyph = "open" | "today" | "done" | "custom" | "suggested" | "agent" | "external";
+
 export interface TasksRuheColumn {
   key: string;
   label: string;
   items: ActionItem[];
-  /** Ruhe column (drop target); missing for the read-only groupings by source or project. */
-  col?: RuheColumn;
+  /** Lane id (drop target): "suggested", "agent", "external" or an own column id; missing for the read-only groupings. */
+  lane?: string;
+  glyph?: LaneGlyph;
+  /** Shows "+" (new task straight into this lane). */
+  addable?: boolean;
 }
 
 export interface TasksRuheProps {
@@ -67,12 +75,14 @@ export interface TasksRuheProps {
   rowProps: (id: string) => Record<string, unknown>;
   onToggle: (id: string) => void;
   onOpen: (task: ActionItem) => void;
-  onMove: (id: string, col: RuheColumn) => void;
+  onMove: (id: string, lane: string) => void;
   onStage: (id: string, to: Stage) => void;
   onAgent: (task: ActionItem) => void;
   onGriply: (task: ActionItem) => void;
   onDismiss: (id: string) => void;
-  onCreate: (title: string, col: RuheColumn) => void;
+  onCreate: (title: string, lane: string) => void;
+  /** Live title of a task handed to Griply (read there), when known. */
+  liveTitle?: (task: ActionItem) => string | null;
   filters: ReactNode;
   filterCount: number;
   display: ReactNode;
@@ -85,10 +95,13 @@ export interface TasksRuheProps {
   notice?: ReactNode;
 }
 
-const COL_GLYPH: Record<RuheColumn, ReactNode> = {
+const COL_GLYPH: Record<LaneGlyph, ReactNode> = {
   open: <Circle aria-hidden size={13} strokeWidth={1.75} />,
+  custom: <Circle aria-hidden size={13} strokeWidth={1.75} />,
   today: <Sun aria-hidden size={13} strokeWidth={1.75} className="rz-tk-sun" />,
-  doing: (
+  suggested: <Sparkles aria-hidden size={13} strokeWidth={1.75} />,
+  external: <Target aria-hidden size={13} strokeWidth={1.75} />,
+  agent: (
     <svg aria-hidden width={13} height={13} viewBox="0 0 16 16" className="rz-tk-ring">
       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.6" />
       <path d="M8 2 A6 6 0 0 1 8 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -104,9 +117,11 @@ const VIEWS: { id: TasksRuheView; icon: ReactElement; label: () => string }[] = 
 ];
 
 export function TasksRuhe(p: TasksRuheProps) {
+  // The Griply connector: part of this edition and switched on (Settings > Connectors).
+  const griplyOn = useGriplyOn();
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropCol, setDropCol] = useState<string | null>(null);
-  const [adding, setAdding] = useState<RuheColumn | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const body = useRef<HTMLDivElement>(null);
 
@@ -141,7 +156,7 @@ export function TasksRuhe(p: TasksRuheProps) {
     }
   };
 
-  const submit = (col: RuheColumn) => {
+  const submit = (col: string) => {
     const title = draft.trim();
     if (title) p.onCreate(title, col);
     setDraft("");
@@ -160,7 +175,7 @@ export function TasksRuhe(p: TasksRuheProps) {
       return (
         <span className="rz-kc-mark" title={task.exportedAt ? t("handed over on {date}", { date: task.exportedAt.slice(0, 10) }) : undefined}>
           <Target aria-hidden size={12} strokeWidth={1.75} />
-          {feature("griply") ? "Griply" : t("Handed over")}
+          {griplyOn ? "Griply" : t("Handed over")}
         </span>
       );
     if (stage === "agent")
@@ -180,7 +195,7 @@ export function TasksRuhe(p: TasksRuheProps) {
   );
 
   const acts = (task: ActionItem, stage: Stage): ReactNode => {
-    const griply = feature("griply") ? ib(t("Hand to Griply"), <Target size={13} strokeWidth={1.75} />, () => p.onGriply(task)) : null;
+    const griply = griplyOn ? ib(t("Hand to Griply"), <Target size={13} strokeWidth={1.75} />, () => p.onGriply(task)) : null;
     const agent = ib(t("Hand to the agent"), <Sparkles size={13} strokeWidth={1.75} />, () => p.onAgent(task));
     if (stage === "suggested")
       return (
@@ -240,7 +255,7 @@ export function TasksRuhe(p: TasksRuheProps) {
         {...p.rowProps(task.id)}
       >
         <button type="button" className="rz-kc-t" onClick={() => p.onOpen(task)} title={task.title} tabIndex={-1}>
-          {task.title}
+          {(stage === "external" && p.liveTitle?.(task)) || task.title}
         </button>
         {!done && (
           <span className="rz-kc-m">
@@ -266,7 +281,7 @@ export function TasksRuhe(p: TasksRuheProps) {
   };
 
   const drop = (c: TasksRuheColumn) =>
-    c.col && !p.grouped
+    c.lane && !p.grouped
       ? {
           onDragOver: (e: DragEvent) => {
             if (!dragId) return;
@@ -282,12 +297,12 @@ export function TasksRuhe(p: TasksRuheProps) {
             const id = e.dataTransfer.getData("text/plain") || dragId;
             setDragId(null);
             setDropCol(null);
-            if (id && byId(id)) p.onMove(id, c.col!);
+            if (id && byId(id)) p.onMove(id, c.lane!);
           },
         }
       : {};
 
-  const addRow = (col: RuheColumn) => (
+  const addRow = (col: string) => (
     <form
       className="rz-kc rz-kc-new"
       onSubmit={(e) => {
@@ -300,7 +315,7 @@ export function TasksRuhe(p: TasksRuheProps) {
         className="rz-kc-in"
         value={draft}
         aria-label={t("New task")}
-        placeholder={col === "today" ? t("New task for today") : t("New task")}
+        placeholder={p.columns.find((c) => c.lane === col)?.glyph === "today" ? t("New task for today") : t("New task")}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
           if (!draft.trim()) setAdding(null);
@@ -318,18 +333,18 @@ export function TasksRuhe(p: TasksRuheProps) {
   const board = (
     <div className={"rz-tk-board" + (p.columns.length > 4 ? " is-many" : "")}>
       {p.columns.map((c) => (
-        <section key={c.key} className={"rz-tk-col" + (dropCol === c.key ? " is-drop" : "")} aria-label={c.label} data-col={c.col} {...drop(c)}>
+        <section key={c.key} className={"rz-tk-col" + (dropCol === c.key ? " is-drop" : "")} aria-label={c.label} data-col={c.lane} {...drop(c)}>
           <header className="rz-tk-colh">
-            {c.col ? COL_GLYPH[c.col] : <Circle aria-hidden size={13} strokeWidth={1.75} />}
+            {c.glyph ? COL_GLYPH[c.glyph] : <Circle aria-hidden size={13} strokeWidth={1.75} />}
             <span className="rz-tk-coln">{c.label}</span>
             <span className="rz-tk-count">{c.items.length}</span>
-            {c.col && !p.grouped && (c.col === "open" || c.col === "today") && (
-              <button type="button" className="rz-icon rz-tk-add" aria-label={t("New task in {column}", { column: c.label })} title={t("New task")} onClick={() => setAdding(c.col!)}>
+            {c.lane && !p.grouped && c.addable && (
+              <button type="button" className="rz-icon rz-tk-add" aria-label={t("New task in {column}", { column: c.label })} title={t("New task")} onClick={() => setAdding(c.lane!)}>
                 <Plus size={14} strokeWidth={1.75} />
               </button>
             )}
           </header>
-          {adding === c.col && addRow(c.col!)}
+          {c.lane && adding === c.lane && addRow(c.lane)}
           <LazyItems items={c.items} render={card} resetKey={c.key} />
           {dropCol === c.key && <div className="rz-kc rz-kc-ghost" aria-hidden />}
         </section>
@@ -381,7 +396,7 @@ export function TasksRuhe(p: TasksRuheProps) {
       {p.columns.map((c) => (
         <section key={c.key} aria-label={c.label}>
           <h2 className="rz-tk-gh">
-            {c.col ? COL_GLYPH[c.col] : null}
+            {c.glyph ? COL_GLYPH[c.glyph] : null}
             {c.label}
             <span className="rz-tk-count">{c.items.length}</span>
           </h2>

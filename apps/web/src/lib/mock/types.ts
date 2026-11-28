@@ -97,6 +97,8 @@ export interface InboxJob {
   icon: IconId;
   step: string;
   pct: number;
+  /** Processing ended in error (status `error`): the row offers "Retry processing" instead of progress. */
+  failed?: boolean;
 }
 
 export interface Profile {
@@ -166,8 +168,12 @@ export interface KnowledgeItem extends NoteSummary, NoteContent {
   remindAt?: string | null;
   /** Delta radar state of a URL item (metadata.watch). */
   watch?: import("@/lib/radar").WatchState | null;
+  /** Live only, topics (type concept): entries linked to the topic page and those waiting for its next update (metadata.topic). */
+  topic?: { items: string[]; pending: string[] };
   /** Live only: the organizer's placement (metadata.placement: confidence, review flag). */
   placement?: import("@/lib/placement").PlacementMeta | null;
+  /** Live only: the original in the folder and the filing assistant (metadata.original / metadata.filing). */
+  filing?: import("@/lib/originals/filing-view").FilingView | null;
 }
 
 /** Original of a captured item (live data). */

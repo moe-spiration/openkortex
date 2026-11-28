@@ -1,4 +1,5 @@
 import { DOMAIN_OBJECT_TYPES, type KortexClient } from "@kortex/db";
+import { inTwinFolder } from "@kortex/plugins";
 import { addDays, localDate } from "./dates";
 
 /*
@@ -237,7 +238,8 @@ export async function loadLifeSource(
   return {
     today,
     timeZone: opts.timeZone,
-    items: items.filter((r) => !objects.includes(r.type)).map(toSourceItem),
+    // Twin pages are derived from these sources, never a source of their own.
+    items: items.filter((r) => !objects.includes(r.type) && !inTwinFolder(r.folder_path)).map(toSourceItem),
     goals: goals.map(toSourceItem),
     tasks: [...openTasks, ...recentTasks].map(toSourceTask),
     dailies: dailies

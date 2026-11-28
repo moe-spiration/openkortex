@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
-import { BellRing, Check, ExternalLink, ListFilter, Trash2 } from "lucide-react";
+import { BellRing, Check, ExternalLink, ListFilter, RotateCcw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { BarButton, KbdHints, LocationBar, ViewBar } from "@/components/shell/Bars";
 import { DropMenu, MenuItem, MenuLabel, MenuSep } from "@/components/ui/primitives";
@@ -46,6 +46,7 @@ export interface InboxRuheProps {
   onDiscard: (r: ReviewItem) => void;
   onOpen: (itemId: string) => void;
   onDeleteJob: (itemId: string, title: string) => void;
+  onRetryJob: (itemId: string, title: string) => void;
   onContextMenu: (r: InboxRow, e: MouseEvent) => void;
 }
 
@@ -123,7 +124,7 @@ export function InboxRuhe(p: InboxRuheProps) {
                 <span className="rz-ag-count">{p.working.length}</span>
               </h2>
               {p.working.map((a, i) => (
-                <div key={`${a.itemId ?? a.title}-${i}`} className="rz-ib-row rz-ib-job">
+                <div key={`${a.itemId ?? a.title}-${i}`} className={"rz-ib-row rz-ib-job" + (a.failed ? " is-failed" : "")}>
                   <span className="rz-ib-ic">
                     <Ico name={a.icon} size={15} />
                   </span>
@@ -131,18 +132,33 @@ export function InboxRuhe(p: InboxRuheProps) {
                     <span className="rz-ib-title">{a.title}</span>
                     <span className="rz-ib-sub">{a.step}</span>
                   </span>
-                  <span
-                    className="rz-ib-bar"
-                    role="progressbar"
-                    aria-label={`${a.title}: ${a.pct} %`}
-                    aria-valuenow={a.pct}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <i style={{ width: `${a.pct}%` }} />
-                  </span>
+                  {a.failed ? (
+                    <span className="rz-ib-failed">{t("Failed")}</span>
+                  ) : (
+                    <span
+                      className="rz-ib-bar"
+                      role="progressbar"
+                      aria-label={`${a.title}: ${a.pct} %`}
+                      aria-valuenow={a.pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i style={{ width: `${a.pct}%` }} />
+                    </span>
+                  )}
                   {a.itemId && (
                     <span className="rz-ib-jobacts">
+                      {a.failed && (
+                        <button
+                          type="button"
+                          className="rz-icon"
+                          aria-label={t("Retry processing “{title}”", { title: a.title })}
+                          title={t("Retry processing")}
+                          onClick={() => p.onRetryJob(a.itemId!, a.title)}
+                        >
+                          <RotateCcw aria-hidden size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="rz-icon"

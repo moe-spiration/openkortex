@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildGraph, filterItems, mergeEdges, GROUP_MAX, type ItemLite } from "./build";
 import { createTtlCache, fingerprint } from "./cache";
-import { layoutGraph } from "./layout";
+import { centerOnHubs, layoutGraph } from "./layout";
 import { graphQueryString, parseGraphQuery } from "./query";
 import { DEFAULT_GRAPH_QUERY, KIND_BIT, type GraphQuery } from "./types";
 
@@ -182,5 +182,28 @@ describe("cache", () => {
   it("fingerprints count and newest change", () => {
     expect(fingerprint(3, "2026-10-23T10:00:00Z")).not.toBe(fingerprint(4, "2026-10-23T10:00:00Z"));
     expect(fingerprint(null, null)).toBe("0:-");
+  });
+});
+
+describe("twin in the centre", () => {
+  it("shows the twin's pages and what they link to, with the pages at the origin", () => {
+    const items = [
+      item("p", { folder: "40_AI_Memories/Twin", title: "Profil" }),
+      item("t", { folder: "40_AI_Memories/Twin", title: "Themen" }),
+      item("s1"),
+      item("s2", { related: ["t"] }),
+      item("far"),
+    ];
+    const query = q({ center: "twin" });
+    expect(parseGraphQuery(new URLSearchParams(graphQueryString(query))).center).toBe("twin");
+    const g = buildGraph(items, { wiki: [["p", "t"], ["p", "s1"], ["s1", "far"]], semantic: [] }, query, { now: NOW });
+    expect(g.nodes.map((n) => n.id).sort()).toEqual(["p", "s1", "s2", "t"]);
+    expect(g.nodes.filter((n) => n.hub).map((n) => n.id).sort()).toEqual(["p", "t"]);
+    layoutGraph(g);
+    centerOnHubs(g);
+    const hubs = g.nodes.filter((n) => n.hub);
+    expect(Math.abs(hubs.reduce((s, n) => s + n.x, 0) / hubs.length)).toBeLessThan(0.2);
+    // Without the twin view nothing changes.
+    expect(buildGraph(items, { wiki: [], semantic: [] }, q(), { now: NOW }).nodes.some((n) => n.hub)).toBe(false);
   });
 });

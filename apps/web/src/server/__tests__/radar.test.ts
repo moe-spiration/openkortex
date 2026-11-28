@@ -170,6 +170,25 @@ describe("POST /api/cron/radar", () => {
     expect(watchOf()).toMatchObject({ status: "ok", reason: null });
   });
 
+  it("off means off: users who switched the Radar plugin off are not checked", async () => {
+    const { run, page, db } = make();
+    (db.rows("user_settings")[0] as Record<string, unknown>).plugins = { radar: { enabled: false } };
+    expect((await (await run({ force: true })).json()).results).toEqual([]);
+    expect(page.urls).toEqual([]);
+    // A database without the plugins column: Radar is on by default.
+    db.missingColumns.add("plugins");
+    expect((await (await run({ force: true })).json()).results).toMatchObject([{ status: "baseline" }]);
+  });
+
+  it("skips watched entries in a sensitive folder or with a sensitive tag", async () => {
+    const { run, page, db, item } = make();
+    item().tags = ["privat/geld"];
+    db.tables.tags = [{ user_id: USER_ID, name: "privat", is_sensitive: true }];
+    db.tables.folders = [];
+    expect((await (await run({ force: true })).json()).results).toEqual([]);
+    expect(page.urls).toEqual([]);
+  });
+
   it("ignores items that are not watched and honours the per-run limit", async () => {
     const off = make({ watch: null });
     expect((await (await off.run({ force: true })).json()).results).toEqual([]);

@@ -51,6 +51,25 @@ describe("standing orders from a sentence", () => {
     expect(scheduleLabel({ cadence: "weekly", hour: 18, weekday: 7 })).toBe("Jeden Sonntag um 18:00");
   });
 
+  it("reads item triggers: type and/or tag instead of a time", () => {
+    expect(parseStandingOrder("Wenn ein Beleg kommt, leg ihn unter Finanzen ab")).toMatchObject({ trigger: { type: "receipt", tag: null }, prompt: "Leg ihn unter Finanzen ab" });
+    expect(parseStandingOrder("When a receipt arrives, file it")).toMatchObject({ trigger: { type: "receipt", tag: null }, prompt: "File it" });
+    expect(parseStandingOrder("Wenn ein Eintrag mit #finanzen/2026 kommt: prüfe die Summe")).toMatchObject({ trigger: { type: null, tag: "finanzen/2026" } });
+    expect(parseStandingOrder("Bei jedem neuen Meeting: Aufgaben vorschlagen")).toMatchObject({ trigger: { type: "meeting", tag: null } });
+    expect(parseStandingOrder("For every daily note with tag health, summarize it")).toMatchObject({ trigger: { type: "daily_note", tag: "health" } });
+    expect(parseStandingOrder("Bei jedem Eintrag: kurz einordnen")).toMatchObject({ trigger: { type: null, tag: null } });
+    // A question about a meeting is no standing order.
+    expect(parseStandingOrder("Wenn das Meeting vorbei ist, was dann?")).toBeNull();
+    expect(parseStandingOrder("Bei jedem Wetter: draußen laufen")).toBeNull();
+  });
+
+  it("an item-triggered order is never due on a schedule and is labelled by its trigger", () => {
+    const at = { date: "2026-11-12", week: "2026-W46", weekday: 4, hour: 12 };
+    expect(duePeriod({ cadence: "daily", hour: 0, weekday: null, enabled: true, lastPeriod: null, trigger: "item" }, at)).toBeNull();
+    expect(scheduleLabel({ cadence: "daily", hour: 0, weekday: null, trigger: "item", triggerType: "receipt", triggerTag: "finanzen" })).toBe("Bei neuem Eintrag: Beleg · #finanzen");
+    expect(scheduleLabel({ cadence: "daily", hour: 0, weekday: null, trigger: "item", triggerType: null, triggerTag: null })).toBe("Bei jedem neuen Eintrag");
+  });
+
   it("is due once per day or week, from its hour on", () => {
     const daily = { cadence: "daily" as const, hour: 6, weekday: null, enabled: true, lastPeriod: null };
     const thu = { date: "2026-11-12", week: "2026-W46", weekday: 4, hour: 6 };

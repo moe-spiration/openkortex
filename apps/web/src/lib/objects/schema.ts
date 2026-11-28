@@ -69,6 +69,14 @@ export const OBJECT_FIELDS: FieldTable = {
     location: { get label() { return tx("site", "Location"); }, kind: "text", pill: true },
     status: { get label() { return t("Status"); }, kind: "enum", pill: true, options: ["In Prüfung", "Aktiv", "Gekauft", "Vermietet", "Verkauft"] },
     monthly_value: { get label() { return t("Monthly value"); }, kind: "money", pill: true },
+    // Possessions plugin: purchase, warranty, serial number, manual; receipts and references are links.
+    purchase_date: { get label() { return t("Purchase date"); }, kind: "date", pill: false },
+    merchant: { get label() { return t("Merchant"); }, kind: "text", pill: false },
+    warranty_until: { get label() { return t("Warranty until"); }, kind: "date", pill: false },
+    serial_number: { get label() { return t("Serial number"); }, kind: "text", pill: false },
+    manual: { get label() { return t("Manual"); }, kind: "url", pill: false, placeholder: "https://" },
+    receipt_ids: { get label() { return t("Receipts"); }, kind: "list", pill: false },
+    external_refs: { get label() { return t("References"); }, kind: "list", pill: false },
   },
   goal: {
     goal_timeframe: { get label() { return t("Timeframe"); }, kind: "text", pill: true, get placeholder() { return t("e.g. Q2 2027"); } },
@@ -129,7 +137,7 @@ export const NEW_OBJECT_TITLE: Record<DomainObjectType, string> = {
     return t("New organization");
   },
   get concept() {
-    return t("New concept");
+    return t("New topic");
   },
   get tool() {
     return t("New tool");

@@ -3,7 +3,8 @@
 import { requestLocale } from "@/app/request-locale";
 import { enterRequestLocale } from "@/i18n/server";
 import { t } from "@/i18n";
-import type { KortexClient } from "@kortex/db";
+import { columnMissing, isMissingColumn, markColumnMissing, type KortexClient } from "@kortex/db";
+import { PLUGINS_COLUMN_KEY } from "@/server/plugins/state";
 import { dataSource } from "@/lib/supabase/config";
 import { ensureBootstrapped, getSession } from "@/lib/supabase/server";
 import { newMcpTokenRecord } from "@/lib/settings/mcp-token";
@@ -44,15 +45,21 @@ async function run<T>(what: string, fn: (ctx: Ctx) => Promise<T>): Promise<Setti
   }
 }
 
+/** `plugins` (migration 20261128140000) is read when the column exists; without it the row has `{}`. */
+const WITH_PLUGINS = `${CLIENT_COLUMNS},plugins`;
+const missingColumn = isMissingColumn;
+
 async function readRow({ client, userId }: Ctx): Promise<ClientUserSettings> {
-  const { data, error } = await client
-    .from("user_settings")
-    .select(CLIENT_COLUMNS)
-    .eq("user_id", userId)
-    .maybeSingle();
+  const columns = columnMissing(PLUGINS_COLUMN_KEY) ? CLIENT_COLUMNS : WITH_PLUGINS;
+  let res = await client.from("user_settings").select(columns).eq("user_id", userId).maybeSingle();
+  if (res.error && columns === WITH_PLUGINS && missingColumn(res.error)) {
+    markColumnMissing(PLUGINS_COLUMN_KEY);
+    res = await client.from("user_settings").select(CLIENT_COLUMNS).eq("user_id", userId).maybeSingle();
+  }
+  const { data, error } = res;
   if (error) throw new Error(error.message);
   if (!data) throw new Error(t("No settings found"));
-  return data as unknown as ClientUserSettings;
+  return { plugins: {}, ...(data as object) } as unknown as ClientUserSettings;
 }
 
 /** The signed-in user's user_settings row (without the token hash). */
@@ -70,13 +77,13 @@ export async function updateUserSettings(
     if (!Object.keys(check.patch).length) return readRow(ctx);
     const { data, error } = await ctx.client
       .from("user_settings")
-      .update(check.patch)
+      .update(check.patch as never)
       .eq("user_id", ctx.userId)
-      .select(CLIENT_COLUMNS)
+      .select("user_id")
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(check.patch.plugins && missingColumn(error) ? t("Plugins can be switched once the database is updated.") : error.message);
     if (!data) throw new Error(t("No settings found"));
-    return data as unknown as ClientUserSettings;
+    return readRow(ctx);
   });
 }
 

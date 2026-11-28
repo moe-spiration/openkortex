@@ -19,15 +19,43 @@ export const TOKEN_SCOPES = ["ingest", "search", "ask", "sync"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
 export const DEFAULT_SCOPES: TokenScope[] = ["ingest"];
 
-/** Scopes of a new token: capture always, search, ask and sync only on request. */
-export const scopesFor = (opts: { search?: boolean; ask?: boolean; sync?: boolean } = {}): TokenScope[] => [
-  ...DEFAULT_SCOPES,
+/**
+ * Scopes of a new token: capture unless `ingest: false`, search, ask and sync only on request.
+ * (createToken turns capture off by default for a token that gets MCP scopes: see `wantsIngest`.)
+ */
+export const scopesFor = (opts: { ingest?: boolean; search?: boolean; ask?: boolean; sync?: boolean } = {}): TokenScope[] => [
+  ...(opts.ingest === false ? [] : DEFAULT_SCOPES),
   ...(opts.search ? (["search"] as const) : []),
   ...(opts.ask ? (["ask"] as const) : []),
   ...(opts.sync ? (["sync"] as const) : []),
 ];
 
-export const looksLikePersonalToken = (value: string): boolean => TOKEN_PATTERN.test(value);
+/**
+ * MCP scopes of a personal token (packages/mcp-server/src/scopes.ts): stored as "mcp:<scope>" next to
+ * the scopes above. A token without any reaches no MCP server; `twin` (the profile pages about the
+ * user) is only ever given on purpose.
+ */
+export const MCP_TOKEN_SCOPES = ["mcp:read", "mcp:write", "mcp:sections", "mcp:receipts", "mcp:twin"] as const;
+export type McpTokenScope = (typeof MCP_TOKEN_SCOPES)[number];
+export const isMcpTokenScope = (s: unknown): s is McpTokenScope => typeof s === "string" && (MCP_TOKEN_SCOPES as readonly string[]).includes(s);
+
+/** The MCP scopes of a stored scope list, in the fixed order. */
+export const mcpScopesOf = (scopes: readonly string[]): McpTokenScope[] => MCP_TOKEN_SCOPES.filter((s) => scopes.includes(s));
+
+/**
+ * Capture for a new token: as asked; without an answer only for a token without MCP scopes (a token for
+ * an AI app does not silently also capture into the Inbox).
+ */
+export const wantsIngest = (ingest: boolean | undefined, mcp: readonly unknown[]): boolean =>
+  ingest ?? !mcp.some(isMcpTokenScope);
+
+/** Replaces only the MCP scopes; capture, search, ask and sync stay as they are. */
+export const withMcpScopes = (scopes: readonly string[], mcp: readonly unknown[]): string[] => [
+  ...scopes.filter((s) => !s.startsWith("mcp:")),
+  ...MCP_TOKEN_SCOPES.filter((s) => mcp.includes(s)),
+];
+
+export const looksLikePersonalToken =(value: string): boolean => TOKEN_PATTERN.test(value);
 
 /**
  * The scope a request needs, or null when personal tokens are not accepted there at all.
@@ -55,6 +83,10 @@ export function scopeForPath(pathname: string, method = "GET"): TokenScope | nul
   if (pathname === "/api/chat") return post ? "ask" : null;
   // Desktop vault sync: trades the token for a user JWT (md-sync sidecar, RLS as the owner).
   if (pathname === "/api/sync/session") return post ? "sync" : null;
+  // File memory of the PC's source folders: embeddings and tier-3 evaluation for md-sync.
+  if (pathname === "/api/sync/files") return post ? "sync" : null;
+  // File memory: a touched file (launcher hit) becomes an entry, or gets evaluated (capture).
+  if (pathname === "/api/files") return post ? "ingest" : null;
   return null;
 }
 

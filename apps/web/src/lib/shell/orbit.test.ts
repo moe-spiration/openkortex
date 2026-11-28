@@ -235,7 +235,8 @@ describe("planCapture: Ziel-Chip extras (Tactile Craft decision 9)", () => {
 
 describe("slash commands", () => {
   it("a bare / lists all; the prefix filters", () => {
-    expect(filterCommands("/").map((c) => c.cmd)).toEqual(["/notiz", "/aufgabe", "/meeting", "/link", "/status", "/objekt", "/frage", "/briefing", "/recherche", "/aufräumen", "/entwurf", "/woche", "/akte"]);
+    expect(filterCommands("/").map((c) => c.cmd)).toEqual(["/notiz", "/aufgabe", "/meeting", "/link", "/status", "/objekt", "/frage", "/briefing", "/recherche", "/aufräumen", "/entwurf", "/woche", "/akte", "/schaden", "/thema", "/entscheidung", "/dateien"]);
+    expect(COMMAND_SKILL.thema).toBe("topic");
     // Agent skills answer to both languages and map to a skill of the copilot.
     expect(parseCommand("/research Preise")?.command.id).toBe("recherche");
     expect(COMMAND_SKILL[parseCommand("/aufräumen")!.command.id]).toBe("tidy");

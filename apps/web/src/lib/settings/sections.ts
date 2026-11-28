@@ -48,6 +48,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     label: msg("Connections"),
     sections: [
+      { id: "plugins", label: msg("Plugins"), icon: "layers" },
       { id: "connectors", label: msg("Connectors"), icon: "link" },
       { id: "vault", label: msg("Vault and sync"), icon: "vault" },
     ],

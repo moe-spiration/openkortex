@@ -230,7 +230,6 @@
   "Dark theme": "Dunkles Theme",
   "Sign out": "Abmelden",
   "Organization": "Organisation",
-  "Concept": "Konzept",
   "Tool": "Tool",
   "Asset": "Asset",
   "Object": "Objekt",
@@ -323,5 +322,9 @@
   "Look": "Look",
   "Calm": "Ruhe",
   "Vivid": "Lebendig",
-  "Calm is the standard: softer lines, dimmer navigation, no edge light. Vivid is the earlier look with edge light and coloured tiles.": "Ruhe ist der Standard: weichere Linien, gedämpfte Navigation, kein Kantenlicht. Lebendig ist der frühere Look mit Kantenlicht und farbigen Kacheln."
+  "Calm is the standard: softer lines, dimmer navigation, no edge light. Vivid is the earlier look with edge light and coloured tiles.": "Ruhe ist der Standard: weichere Linien, gedämpfte Navigation, kein Kantenlicht. Lebendig ist der frühere Look mit Kantenlicht und farbigen Kacheln.",
+  "Could not open “{name}”": "„{name}“ ließ sich nicht öffnen",
+  "Files": "Dateien",
+  "Agent: tidy up files in a local folder (you confirm each one)": "Agent: Dateien in einem lokalen Ordner aufräumen (Du bestätigst jede)",
+  "“{name}” lies in a sensitive folder: open it on your PC": "„{name}“ liegt in einem sensiblen Ordner: öffne sie auf deinem PC"
 }

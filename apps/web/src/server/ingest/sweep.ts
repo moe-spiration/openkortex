@@ -83,3 +83,52 @@ export async function sweepOrphanItems(
   }
   return queued;
 }
+
+/**
+ * Entries left in "processing" (or a queued "inbox") whose job is gone or finished without a
+ * result: a crash between job and item update, a pruned job. They get the error state, so the
+ * Inbox offers "Retry processing" instead of a progress bar that never ends. Meetings are left
+ * alone (a live meeting stays "processing" while it runs).
+ */
+export async function sweepStuckItems(
+  deps: Pick<ServerDeps, "clients" | "log" | "now">,
+  o: { minAgeMs?: number; limit?: number } = {},
+): Promise<number> {
+  const service = deps.clients.service();
+  const cutoff = new Date(deps.now().getTime() - (o.minAgeMs ?? 3 * 3_600_000)).toISOString();
+  const { data, error } = await service
+    .from("knowledge_items")
+    .select("id, user_id, status, metadata")
+    .in("status", ["processing", "inbox"])
+    .neq("type", "meeting")
+    .lt("updated_at", cutoff)
+    .order("updated_at", { ascending: true })
+    .limit(o.limit ?? 50);
+  if (error) throw new Error(`stuck sweep: ${error.message}`);
+  const rows = (data ?? []) as unknown as { id: string; user_id: string; status: string; metadata: unknown }[];
+  // Only entries that still wait for a result; a plain capture or a finished one is left as it is.
+  const pending = (m: unknown) => {
+    const s = (m as { ingest?: { state?: unknown } } | null)?.ingest?.state;
+    return s === "queued" || s === "processing" || s === "retrying";
+  };
+  const candidates = rows.filter((r) => pending(r.metadata));
+  if (!candidates.length) return 0;
+  const { data: jobs } = await service
+    .from("ingest_jobs")
+    .select("item_id")
+    .in("item_id", candidates.map((r) => r.id))
+    .in("status", ["queued", "running"]);
+  const live = new Set(((jobs ?? []) as { item_id: string | null }[]).map((j) => j.item_id));
+  let n = 0;
+  for (const r of candidates) {
+    if (live.has(r.id)) continue;
+    await updateItem(service, r.user_id, r.id, {
+      status: "error",
+      metadata: mergeJson(r.metadata as never, {
+        ingest: { state: "error", error: "Processing stopped without a result", failed_at: deps.now().toISOString() },
+      }),
+    });
+    n++;
+  }
+  return n;
+}

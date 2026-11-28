@@ -40,7 +40,10 @@ import {
 import { z } from "zod";
 import { loadFocusContext } from "../digest/synthesis";
 import { SourceRegistry, agentPrompt, type DoneData, type ProposalData, type StepData } from "./agent";
-import { AGENT_STEPS, agentPrepareStep, createAgentTools } from "./agent-tools";
+import { AGENT_STEPS, agentPrepareStep, createAgentTools, writeToolNames } from "./agent-tools";
+import { pluginsFor } from "../plugins/state";
+import { loadDeclarative } from "../plugins/declarative";
+import { fileIdOfSource, noteFileCitations } from "../files/service";
 
 export type CopilotUIMessage = UIMessage<
   never,
@@ -49,6 +52,12 @@ export type CopilotUIMessage = UIMessage<
 
 
 const SNIPPET_CHARS = 2_500;
+
+/** File ids (`file:<id>` sources) the answer cites as [n]. */
+export function citedFileIds(text: string, list: readonly Citation[]): string[] {
+  const cited = new Set([...text.matchAll(/\[(\d{1,3})\]/g)].map((m) => Number(m[1])));
+  return [...new Set(list.filter((c) => cited.has(c.n)).map((c) => fileIdOfSource(c.item_id)).filter((id): id is string => !!id))];
+}
 
 /** Numbers sources [1..n], merging duplicates of the same item + locator. */
 export function toCitations(sources: readonly ContextSource[]): Citation[] {
@@ -123,11 +132,15 @@ export function createChatHandlers(getDeps: DepsProvider) {
       const settings = await getUserSettings(auth.client, auth.userId);
       const catalog = await deps.loadCatalog();
       const models = deps.createModels(modelSettingsFor(settings, req.model, catalog), catalog);
-      const [sources, focus] = await Promise.all([
+      const [sources, focus, plugins, declared] = await Promise.all([
         retrieveSources(auth, req, last.content, models, deps.log),
         // Small optional background (40_AI_Memories/Focus-Profile.md); null when absent.
         loadFocusContext(auth.client, auth.userId),
+        req.agent === true ? pluginsFor(auth, deps.now()) : null,
+        // Declarative plugins (skills, connector tools); {} without the column.
+        req.agent === true ? loadDeclarative(auth.client, auth.userId).catch(() => ({})) : {},
       ]);
+      const pluginOn = (id: string) => plugins?.enabled(id) ?? true;
       const citations = toCitations(sources);
       const today = deps.now().toISOString().slice(0, 10);
       // Edit tools only when the user asks for a change (see wantsEdit).
@@ -164,6 +177,8 @@ export function createChatHandlers(getDeps: DepsProvider) {
                 registry,
                 noteId,
                 autonomy: req.autonomy,
+                pluginOn,
+                declared,
                 events: {
                   step: (data) => writer.write({ type: "data-step", data }),
                   sources: sendCitations,
@@ -212,10 +227,15 @@ export function createChatHandlers(getDeps: DepsProvider) {
                 routing: isRoutingQuestion(last.content),
                 brief: req.brief,
                 focus,
-              }) + (agent ? agentPrompt(req.autonomy, req.skill, !!noteId) : editing ? editToolsPrompt(!!noteId) : ""),
+              }) + (agent ? agentPrompt(req.autonomy, req.skill, !!noteId, { pluginOn, declared, writeTools: writeToolNames(pluginOn) }) : editing ? editToolsPrompt(!!noteId) : ""),
             messages,
             temperature: 0.3,
             abortSignal: request.signal,
+            // File memory: a file cited again and again becomes an entry (PROMOTE_AFTER_CITES).
+            onFinish: ({ text }) => {
+              const cited = citedFileIds(text, agent ? registry.list() : citations);
+              if (cited.length) deps.defer(noteFileCitations(deps, ctx, cited));
+            },
             ...(agent
               ? {
                   tools: agentToolSet as ToolSet,

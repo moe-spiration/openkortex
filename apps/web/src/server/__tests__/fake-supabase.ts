@@ -109,6 +109,8 @@ export class FakeSupabase {
   rpcCalls: Array<{ name: string; args: unknown; userJwt: boolean }> = [];
   rpcHandlers: Record<string, (args: Record<string, unknown>) => unknown> = {};
   storage = new Map<string, { data: Uint8Array; contentType?: string }>();
+  /** Makes storage.remove fail with this message (tests of the rollback). */
+  storageRemoveError: string | null = null;
   authUser: { id: string } | null = null;
   failures: Array<{ table: string; op: Op; message: string }> = [];
   now = () => "2026-10-23T08:00:00.000Z";
@@ -144,6 +146,20 @@ export class FakeSupabase {
             this.storage.set(`${bucket}/${path}`, { data, contentType: opts?.contentType });
             return { data: { path }, error: null };
           },
+          createSignedUrl: async (path: string, seconds: number) =>
+            this.storage.has(`${bucket}/${path}`)
+              ? { data: { signedUrl: `https://storage.test/sign/${bucket}/${path}?s=${seconds}` }, error: null }
+              : { data: null, error: { message: "Object not found" } },
+          download: async (path: string) => {
+            const hit = this.storage.get(`${bucket}/${path}`);
+            return hit ? { data: new Blob([hit.data as BlobPart]), error: null } : { data: null, error: { message: "Object not found" } };
+          },
+          remove: async (paths: string[]) => {
+            if (this.storageRemoveError) return { data: null, error: { message: this.storageRemoveError } };
+            // Like Storage: only objects that existed are reported as removed.
+            const gone = paths.filter((p) => this.storage.delete(`${bucket}/${p}`));
+            return { data: gone.map((name) => ({ name })), error: null };
+          },
         }),
       },
       auth: {
@@ -172,8 +188,10 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
     private table: string,
   ) {}
 
-  select() {
+  private cols: string[] = [];
+  select(cols?: string) {
     if (this.op !== "select") this.returning = true;
+    if (typeof cols === "string" && cols !== "*") this.cols = cols.split(",").map((c) => c.trim().split(":")[0]!.split("(")[0]!);
     return this;
   }
   insert(rows: Row | Row[]) {
@@ -244,6 +262,11 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
       .map((s) => s.trim());
     return this.f(c, "not_in", list);
   }
+  /** PostgREST `or=(...)`: not evaluated (the code under test filters again). */
+  or(...args: [expr: string]) {
+    void args;
+    return this;
+  }
   order(col: string, opts: { ascending?: boolean } = {}) {
     this.orderBy.push({ col, asc: opts.ascending ?? true });
     return this;
@@ -289,11 +312,16 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
       const [failure] = db.failures.splice(failIdx, 1);
       return { data: null, error: { message: failure?.message } };
     }
-    const missing = this.filters.find((f) => db.missingColumns.has(f.col));
+    const missing =
+      this.filters.find((f) => db.missingColumns.has(f.col))?.col ??
+      this.cols.find((c) => db.missingColumns.has(c)) ??
+      (this.op !== "select" && this.op !== "delete" && this.payload && typeof this.payload === "object"
+        ? (Array.isArray(this.payload) ? (this.payload as Row[]) : [this.payload as Row]).flatMap((r) => Object.keys(r)).find((c) => db.missingColumns.has(c))
+        : undefined);
     if (missing)
       return {
         data: null,
-        error: { code: "42703", message: `column ${this.table}.${missing.col} does not exist` },
+        error: { code: "42703", message: `column ${this.table}.${missing} does not exist` },
       };
     const rows = db.rows(this.table);
     const hit = (r: Row) => this.filters.every((f) => matches(r, f));

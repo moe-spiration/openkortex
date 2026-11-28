@@ -25,6 +25,8 @@ export interface GraphNode {
   updated: string;
   x: number;
   y: number;
+  /** A page of the digital twin in the twin view (drawn at the centre). */
+  hub?: boolean;
 }
 
 /** [from index, to index, kind bit mask, weight 0..100]. */
@@ -70,9 +72,11 @@ export interface GraphQuery {
   sinceDays: number | null;
   semantic: boolean;
   limit: number;
+  /** "twin": the digital twin's pages in the middle and only what they link to (their sources). */
+  center: "twin" | null;
 }
 
 export const GRAPH_LIMIT_DEFAULT = 1500;
 export const GRAPH_LIMIT_MAX = 5000;
 
-export const DEFAULT_GRAPH_QUERY: GraphQuery = { types: null, domains: null, sinceDays: null, semantic: true, limit: GRAPH_LIMIT_DEFAULT };
+export const DEFAULT_GRAPH_QUERY: GraphQuery = { types: null, domains: null, sinceDays: null, semantic: true, limit: GRAPH_LIMIT_DEFAULT, center: null };

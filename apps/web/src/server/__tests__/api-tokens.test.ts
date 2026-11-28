@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { authenticate } from "../auth";
-import { createToken, deleteToken, listTokens, resolveToken, revokeToken } from "../auth/api-tokens/store";
+import { createToken, deleteToken, listTokens, resolveToken, revokeToken, setTokenMcpScopes } from "../auth/api-tokens/store";
 import { generateToken, hashToken } from "../auth/api-tokens/secret";
-import { looksLikePersonalToken, scopeForPath, scopesFor, tokenState } from "../auth/api-tokens/tokens";
+import { looksLikePersonalToken, mcpScopesOf, scopeForPath, scopesFor, tokenState, withMcpScopes } from "../auth/api-tokens/tokens";
 import { createTranscribeHandlers } from "../chat/transcribe";
 import { createIngestHandlers } from "../ingest/handler";
 import { FakeSupabase } from "./fake-supabase";
@@ -269,6 +269,27 @@ describe("token store (as the signed-in user)", () => {
 
     const listed = await listTokens(db.client, USER_ID);
     expect(JSON.stringify(listed)).not.toContain(token);
+  });
+
+  it("gives and changes MCP scopes without touching the other scopes", async () => {
+    const db = new FakeSupabase();
+    const { row } = await createToken(db.client, USER_ID, "Claude", NOW, { ingest: true, search: true, mcp: ["mcp:read", "mcp:receipts", "nope", "ingest"] });
+    expect(row.scopes).toEqual(["ingest", "search", "mcp:read", "mcp:receipts"]);
+    const changed = await setTokenMcpScopes(db.client, USER_ID, row.id, ["mcp:twin", "mcp:read"]);
+    expect(changed.scopes).toEqual(["ingest", "search", "mcp:read", "mcp:twin"]);
+    expect(mcpScopesOf(changed.scopes)).toEqual(["mcp:read", "mcp:twin"]);
+    expect(withMcpScopes(["ingest", "mcp:write"], [])).toEqual(["ingest"]);
+    await revokeToken(db.client, USER_ID, row.id, NOW);
+    await expect(setTokenMcpScopes(db.client, USER_ID, row.id, ["mcp:read"])).rejects.toThrow();
+  });
+
+  it("does not quietly add capture to a token for MCP", async () => {
+    const db = new FakeSupabase();
+    const { row } = await createToken(db.client, USER_ID, "Claude", NOW, { mcp: ["mcp:read"] });
+    expect(row.scopes).toEqual(["mcp:read"]);
+    const plain = await createToken(db.client, USER_ID, "Chrome", NOW, {});
+    expect(plain.row.scopes).toEqual(["ingest"]);
+    await expect(createToken(db.client, USER_ID, "Nothing", NOW, { ingest: false })).rejects.toThrow();
   });
 
   it("adds the search scope only on request", async () => {

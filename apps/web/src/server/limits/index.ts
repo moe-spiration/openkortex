@@ -26,6 +26,7 @@ export {
   checkBudget,
   currentUsageContext,
   DEFAULT_DAILY_BUDGET_EUR,
+  pluginBudgetExceeded,
   recordUsage,
   withUsageContext,
   type BudgetStatus,

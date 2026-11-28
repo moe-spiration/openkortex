@@ -7,7 +7,10 @@ import { modelSettingsFor } from "../chat/handler";
 import type { ServerDeps } from "../deps";
 import { isoWeek } from "../digest/service";
 import { generateSynthesis, monthlyPeriod, weeklyPeriod } from "../digest/synthesis";
-import { budgetStatus, withUsageContext } from "../limits/usage";
+import { budgetShare } from "@kortex/plugins";
+import { pluginBudgetExceeded, withUsageContext } from "../limits/usage";
+import { inChunks } from "../id-chunks";
+import { loadPluginsStates, userPlugins } from "../plugins/state";
 import { getUserSettings } from "../repo";
 
 /*
@@ -101,9 +104,9 @@ export const weekKey = (localDate: Date) => {
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 2000);
 
 /** Claims (user, job, period). True when this call may run it. */
-async function claim(
+export async function claim(
   svc: KortexClient,
-  job: CronJob,
+  job: string,
   userId: string,
   period: string,
   now: Date,
@@ -154,9 +157,9 @@ async function claim(
   return (won ?? []).length > 0;
 }
 
-async function finish(
+export async function finish(
   svc: KortexClient,
-  job: CronJob,
+  job: string,
   userId: string,
   period: string,
   now: Date,
@@ -169,6 +172,8 @@ async function finish(
     .eq("job", job)
     .eq("period", period);
 }
+
+const DIGEST_PLUGIN = "digest";
 
 export async function runWeeklyDigests(
   deps: ServerDeps,
@@ -193,16 +198,24 @@ export async function runWeeklyDigests(
   if (!ids.length)
     return { ok: true, now: now.toISOString(), timezone: timeZone, checked: 0, results: [] };
 
-  const { data: settings, error: sErr } = await svc
-    .from("user_settings")
-    .select("user_id,weekly_digest_day")
-    .in("user_id", ids);
+  const { data: settings, error: sErr } = await inChunks(ids, (slice) =>
+    svc.from("user_settings").select("user_id,weekly_digest_day").in("user_id", slice),
+  );
   if (sErr) throw new Error(`cron: load settings: ${sErr.message}`);
   const dayOf = new Map(
     (settings ?? []).map((s) => [s.user_id as string, s.weekly_digest_day as number]),
   );
 
+  // The weekly and monthly digests are the Digests plugin: users who switched it off get none. No
+  // connector replaces it, so no probe is needed (a connected morning brief only turns off the
+  // Briefing sentence on Home). Only users who could be due this hour are resolved.
   const scheduledHour = local.hour >= hourFrom;
+  const candidates = ids.filter(
+    (id) => dayOf.has(id) && (req.force || (scheduledHour && (dayOf.get(id) === local.weekday || local.date.getUTCDate() === 1))),
+  );
+  const states = await loadPluginsStates(svc, candidates);
+  const digestPlugin = new Map(candidates.map((id) => [id, userPlugins(states.get(id) ?? {}).get(DIGEST_PLUGIN)] as const));
+  const on = (id: string) => !!digestPlugin.get(id)?.enabled;
   const plans: Array<{ job: CronJob; period: ReturnType<typeof weeklyPeriod>; users: string[] }> =
     [];
   if (req.jobs.includes("weekly"))
@@ -210,7 +223,7 @@ export async function runWeeklyDigests(
       job: DIGEST_JOB,
       period: weeklyPeriod(local.date, now),
       users: ids.filter(
-        (id) => dayOf.has(id) && (req.force || (dayOf.get(id) === local.weekday && scheduledHour)),
+        (id) => on(id) && dayOf.has(id) && (req.force || (dayOf.get(id) === local.weekday && scheduledHour)),
       ),
     });
   if (req.jobs.includes("monthly"))
@@ -218,7 +231,7 @@ export async function runWeeklyDigests(
       job: MONTHLY_DIGEST_JOB,
       period: monthlyPeriod(local.date),
       users: ids.filter(
-        (id) => dayOf.has(id) && (req.force || (local.date.getUTCDate() === 1 && scheduledHour)),
+        (id) => on(id) && dayOf.has(id) && (req.force || (local.date.getUTCDate() === 1 && scheduledHour)),
       ),
     });
   const results: CronDigestUserResult[] = [];
@@ -239,8 +252,8 @@ export async function runWeeklyDigests(
       if (!(await claim(svc, job, userId, period, now, req.force && req.rerun))) continue;
       started++;
       try {
-        const budget = await budgetStatus(deps, userId).catch(() => null);
-        if (budget?.exceeded) {
+        const plugin = digestPlugin.get(userId);
+        if (await pluginBudgetExceeded(deps, userId, DIGEST_PLUGIN, plugin ? budgetShare(plugin) : 1).catch(() => false)) {
           await finish(svc, job, userId, period, deps.now(), {
             status: "error",
             error: "budget_exceeded",
@@ -263,7 +276,7 @@ export async function runWeeklyDigests(
         // The digest is written for this user: title, headings and prompt in the account language
         // (the period is rebuilt inside, its label and title are language-dependent).
         const out = await runWithLocale(localeOfSettings(userSettings), () =>
-          withUsageContext({ userId }, () =>
+          withUsageContext({ userId, plugin: DIGEST_PLUGIN }, () =>
             generateSynthesis(
               deps,
               ctx,

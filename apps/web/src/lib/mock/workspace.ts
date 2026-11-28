@@ -40,7 +40,7 @@ export const OBJECT_HUBS: ObjectHub[] = [
   { type: "person", get label() { return t("People"); }, folder: "People", count: 24 },
   { type: "project", get label() { return t("Projects"); }, folder: "Projects", count: 9 },
   { type: "organization", get label() { return t("Organizations"); }, folder: "Organizations", count: 12 },
-  { type: "concept", get label() { return t("Concepts"); }, folder: "Concepts", count: 31 },
+  { type: "concept", get label() { return t("Topics"); }, folder: "Concepts", count: 31 },
   { type: "tool", get label() { return t("Tools"); }, folder: "Tools", count: 18 },
   { type: "asset", get label() { return t("Assets"); }, folder: "Assets", count: 4 },
   { type: "goal", get label() { return t("Goals"); }, folder: "Goals", count: 7 },

@@ -6,6 +6,8 @@ import {
   budgetMessage,
   loadBudgetStatus,
   usageRow,
+  usdPerEurOf,
+  usdToEur,
   type BudgetStatus,
   type UsageEntry,
 } from "@kortex/ai-core";
@@ -64,6 +66,48 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export interface UsageContext {
   userId: string;
+  /**
+   * The plugin the work belongs to (packages/plugins). Its calls are stored with the task
+   * "<task>@<plugin>", so the plugin's share of the daily budget can be checked.
+   */
+  plugin?: string;
+}
+
+/** The task name stored in kortex.ai_usage for a call made inside `ctx`. */
+export const usageTask = (task: string, ctx: UsageContext | undefined): string => (ctx?.plugin ? `${task}@${ctx.plugin}` : task);
+
+/**
+ * True when a plugin may not spend more today: the daily budget is used up (the hard limit), or the
+ * plugin has used its share of it (`share` 0..1, from its settings). Unknown spend never blocks,
+ * unless `failClosed` (a plugin that spends on its own schedule, like the digital twin): then a
+ * budget that cannot be read (database error) counts as used up.
+ */
+export async function pluginBudgetExceeded(
+  deps: Pick<ServerDeps, "clients" | "env" | "log" | "now">,
+  userId: string,
+  pluginId: string,
+  share: number,
+  opts: { failClosed?: boolean } = {},
+): Promise<boolean> {
+  // Without the service key nothing is metered at all (same for every plugin); a failed read is unknown.
+  const service = serviceOrNull(deps);
+  if (!service) return false;
+  const unknown = opts.failClosed === true;
+  const status = await budgetStatus(deps, userId).catch(() => null);
+  if (!status) return unknown;
+  if (status.exceeded) return true;
+  if (share >= 1) return false;
+  if (share <= 0) return true;
+  const { data, error } = await service
+    .from("ai_usage")
+    .select("cost_usd")
+    .eq("user_id", userId)
+    .eq("day", status.day)
+    .like("task", `%@${pluginId}`)
+    .limit(20_000);
+  if (error) return unknown;
+  const spentUsd = (data ?? []).reduce((sum, r) => sum + (Number((r as { cost_usd: unknown }).cost_usd) || 0), 0);
+  return usdToEur(spentUsd, usdPerEurOf(deps.env.raw)) >= status.budgetEur * share;
 }
 
 const storage = new AsyncLocalStorage<UsageContext>();

@@ -2,8 +2,10 @@ import { z } from "zod";
 import { byLocale, getLocale, type Locale } from "@kortex/i18n";
 import { t } from "@/i18n";
 import { getItem } from "../repo";
+import { isSensitive, sensitiveSets } from "../sensitive";
 import { updateNoteFor, type NoteCtx } from "../notes/service";
 import { applyReplacements, type ReplacementResult } from "@/lib/text/replace";
+import { fileIdOfSource, readSourceFileFor } from "../files/service";
 
 /*
  * Copilot edits on existing entries (Orbit-Bar "Fragen", copilot drawer, desktop launcher, mobile
@@ -96,12 +98,23 @@ export interface NoteEditResult {
 const READ_LIMIT = 60_000;
 
 /** The full Markdown of an entry for `note_read` (cut at READ_LIMIT characters). */
+/** Files of the source folders are never changed by the copilot (only a confirmed tidy-up renames). */
+export const FILE_NOT_EDITABLE = () => t("Files in your folders are not edited here. To give one a clearer name or place, propose it with file_tidy.");
+
 export async function readNoteFor(
   ctx: NoteCtx,
   itemId: string,
 ): Promise<{ ok: boolean; title?: string; content_md?: string; truncated?: boolean; error?: string }> {
-  const item = await getItem(ctx.client, ctx.userId, itemId, ["id", "title", "content_md"]);
+  // A file of the file memory (`file:<id>`): the text Kortex indexed, never the file itself.
+  const fileId = fileIdOfSource(itemId);
+  if (fileId) {
+    const f = await readSourceFileFor(ctx, fileId);
+    return f.ok ? { ok: true, title: f.title, content_md: f.content_md.slice(0, READ_LIMIT), truncated: f.content_md.length > READ_LIMIT } : { ok: false, error: f.error };
+  }
+  const item = await getItem(ctx.client, ctx.userId, itemId, ["id", "title", "content_md", "folder_path", "tags"]);
   if (!item) return { ok: false, error: t("Entry not found") };
+  // A sensitive entry never goes to a model, not even when it is the open note.
+  if (isSensitive(item, await sensitiveSets(ctx))) return { ok: false, title: item.title, error: t("This entry is marked sensitive and is not shared with the AI.") };
   const md = item.content_md ?? "";
   return {
     ok: true,
@@ -120,6 +133,7 @@ export async function editNoteFor(
   itemId: string,
   input: Omit<NoteEditInput, "source">,
 ): Promise<{ result: NoteEditResult; data: EditData | null }> {
+  if (fileIdOfSource(itemId)) return { result: { ok: false, error: FILE_NOT_EDITABLE() }, data: null };
   const item = await getItem(ctx.client, ctx.userId, itemId, ["id", "title", "content_md"]);
   if (!item) return { result: { ok: false, error: t("Entry not found") }, data: null };
   const before = item.content_md ?? "";

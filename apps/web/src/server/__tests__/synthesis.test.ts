@@ -557,6 +557,21 @@ describe("deep synthesis additions", () => {
     expect(row.metadata).toMatchObject({ areas: ["kortex"] });
   });
 
+  it("reminders of sensitive entries never reach the prompt", async () => {
+    const reminder = (id: string, title: string, folder_path: string) => ({
+      id, user_id: USER_ID, slug: id, title, type: "note", summary: null, content_md: "x", cluster_name: null,
+      folder_path, tags: [], metadata: {}, remind_at: "2026-10-25T08:00:00Z", updated_at: "2026-09-01T10:00:00Z",
+    });
+    const db = seed([reminder("r1", "Remind", "10_Notes"), reminder("r2", "Arzttermin Befund", "10_Notes/Gesundheit")]);
+    db.rows("folders").push({ id: "f-ges", user_id: USER_ID, folder_path: "10_Notes/Gesundheit", name: "Gesundheit", slug: "gesundheit", is_sensitive: true });
+    const fast = mockModel([out()]);
+    const s = setup({ db, models: mockRouter({ fast }) });
+    await generateSynthesis(s.deps, ctxOf(db), weeklyPeriod(new Date(Date.UTC(2026, 9, 23)), NOW), s.models);
+    const prompt = JSON.stringify(fast.doGenerateCalls[0]?.prompt);
+    expect(prompt).toContain("Remind (25.10.2026)");
+    expect(prompt).not.toContain("Arzttermin");
+  });
+
   it("monthly: trends vs the previous month, period Oct 1 to Nov 1", async () => {
     const p = monthlyPeriod(new Date(Date.UTC(2026, 10, 1)));
     expect([p.start, p.end]).toEqual(["2026-10-01T00:00:00.000Z", "2026-11-01T00:00:00.000Z"]);

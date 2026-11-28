@@ -33,6 +33,13 @@ export function mergePaletteHits(local: readonly PaletteHit[], remote: readonly 
   return out.slice(0, limit);
 }
 
+/** A file hit of the file memory: where it lies and what it is ("onedrive:Dokumente · PDF · 2024-03-01"). */
+export function fileHitSub(f: { ref: string; path: string; ext: string; kind: string | null; mtime: string | null; snippet: string }): string {
+  const folder = f.ref.slice(0, f.ref.length - f.path.length) + f.path.split("/").slice(0, -1).join("/");
+  const what = f.kind || (f.ext ? f.ext.toUpperCase() : "");
+  return [folder.replace(/:$/, ""), what, f.mtime?.slice(0, 10)].filter(Boolean).join(" · ");
+}
+
 /** Server result → palette hit: the passage as hint when there is one, else the folder. */
 export function hitFromSearch(r: { item_id: string; title: string; type: string; folder_path: string | null; snippet: string }): PaletteHit {
   const snippet = r.snippet.trim();

@@ -19,6 +19,7 @@ import {
   type NoteTemplate,
 } from "@/lib/notes/new-note";
 import { useNote, useNotes } from "@/lib/notes/store";
+import { declaredNoteTemplates, useDeclarativePlugins } from "@/lib/plugins/declarative";
 import { setActiveDraft } from "@/lib/notes/active-draft";
 import { NEW_NOTE_HREF, takeNewNotePrefill } from "@/lib/shell/new-note";
 import { noteHrefById } from "@/lib/shell/routes";
@@ -163,6 +164,13 @@ export function NewNoteEditor() {
     };
   }, [tplMenu]);
 
+  // Templates of the account's declarative plugins come after the built-in ones (body only, same rules).
+  const declared = useDeclarativePlugins();
+  const templates = useMemo<NoteTemplate[]>(
+    () => [...NOTE_TEMPLATES, ...declaredNoteTemplates(declared).map((d) => ({ id: d.id as NoteTemplate["id"], label: d.label, icon: "file" as const, body: d.body }))],
+    [declared],
+  );
+
   const router = useRouter();
   const applyTpl = (tpl: NoteTemplate) => {
     if (tpl.opens === "daily-note") {
@@ -297,7 +305,7 @@ export function NewNoteEditor() {
           </button>
           {tplMenu && (
             <div className="kx-menu kx-tpl-menu" role="menu" aria-label={t("Template")}>
-              {NOTE_TEMPLATES.map((t) => (
+              {templates.map((t) => (
                 <button key={t.id} type="button" role="menuitem" className="kx-menu-item kxb" style={{ width: "100%" }} onClick={() => applyTpl(t)}>
                   <NIco name={t.icon} />
                   <span>{t.label}</span>
@@ -419,7 +427,7 @@ export function NewNoteEditor() {
       {!body && !template && (
         <div className="kx-tpls" role="group" aria-label={t("Start with")}>
           <span className="tc-micro">{t("Start with")}</span>
-          {NOTE_TEMPLATES.map((t) => (
+          {templates.map((t) => (
             <button key={t.id} type="button" className="kx-dr-chip is-btn" onClick={() => applyTpl(t)}>
               <NIco name={t.icon} size={12} />
               {t.label}

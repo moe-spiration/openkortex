@@ -1,4 +1,5 @@
 import { PRODUCT_NAME, t } from "@/i18n";
+import { filingViewOf } from "@/lib/originals/filing-view";
 import {
   isDomainObjectType,
   type DomainObjectType,
@@ -7,6 +8,7 @@ import {
 } from "@kortex/db";
 import type { User } from "@supabase/supabase-js";
 import { validateMetadata } from "@/lib/objects/schema";
+import { TOPIC_TYPE, topicState } from "@kortex/plugins";
 import { placementOf } from "@/lib/placement";
 import { parseWatch } from "@/lib/radar";
 import { typedMetadata } from "@/lib/typed/fields";
@@ -60,6 +62,9 @@ const UI_TYPE: Record<Exclude<KnowledgeItemType, DomainObjectType>, NoteType> = 
   receipt: "note",
   prompt: "note",
   session: "note",
+  case: "note",
+  folder_card: "note",
+  decision: "note",
 };
 
 export function uiType(dbType: string): ItemType {
@@ -182,6 +187,8 @@ export function toKnowledgeItem(row: ItemRow, ctx: ItemContext): KnowledgeItem {
     folderSuggestion: null,
     status: row.status as KnowledgeItem["status"],
     placement: placementOf(meta),
+    filing: filingViewOf(meta),
+    ...(row.type === TOPIC_TYPE ? { topic: (({ items, pending }) => ({ items, pending }))(topicState(meta)) } : {}),
     updatedAt: row.updated_at,
     source: itemSource(row, meta),
     ...(row.type === "pdf" || row.type === "epub"
@@ -270,13 +277,26 @@ const TYPE_ICON: Record<NoteType, InboxJob["icon"]> = {
   recipe: "i-recipe",
 };
 
-/** A capture still in the pipeline (status inbox/processing) as an inbox job. */
+/** A capture still in the pipeline (status inbox/processing) or failed in it (error) as an inbox job. */
 export function toInboxJob(
-  row: Pick<ItemRow, "title" | "type" | "status"> & { id?: string },
+  row: Pick<ItemRow, "title" | "type" | "status"> & { id?: string; metadata?: ItemRow["metadata"] },
 ): InboxJob {
   const type = uiType(row.type);
   const icon = isDomainObjectType(type) ? "i-note" : TYPE_ICON[type];
   const itemId = row.id ?? null;
+  if (row.status === "error") {
+    const reason = (row.metadata as { ingest?: { error?: unknown } } | null)?.ingest?.error;
+    return {
+      itemId,
+      title: row.title,
+      icon,
+      step: typeof reason === "string" && reason.trim()
+        ? t("Error while processing: {error}", { error: reason.trim().slice(0, 140) })
+        : t("Error while processing"),
+      pct: 100,
+      failed: true,
+    };
+  }
   return row.status === "processing"
     ? {
         itemId,

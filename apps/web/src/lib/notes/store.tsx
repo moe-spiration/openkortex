@@ -1,6 +1,8 @@
 "use client";
 
-import { t, tx } from "@/i18n";
+import { getLocale, t, tx } from "@/i18n";
+import { TYPE_REGISTRY } from "@kortex/db/type-registry";
+import { decisionDefaults, decisionMarkdown } from "@kortex/plugins";
 import { todayIso } from "@/lib/date/today";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { DomainObjectType } from "@kortex/db/domain";
@@ -20,6 +22,7 @@ import { createContentSaver } from "./save-queue";
 import { useShell } from "@/lib/shell/store";
 import {
   addTag as addTagAction,
+  createDecision as createDecisionAction,
   createNote,
   loadItemBody,
   moveItem,
@@ -84,6 +87,8 @@ interface NotesState {
    * id wait until the row exists. Resolves false when the server refused it (the local item is dropped again).
    */
   createNote: (input: NewNoteInput) => { item: KnowledgeItem; ready: Promise<boolean> };
+  /** Decision journal: a new decision (10_Notes/Decisions) with its follow-ups after 3 and 6 months. */
+  createDecision: (title: string) => { item: KnowledgeItem; ready: Promise<boolean> };
   /** Renames an item (debounced save in live mode; the vault file name follows on the server). */
   setTitle: (id: string, title: string) => void;
   addTag: (id: string, tag: string) => void;
@@ -496,6 +501,58 @@ export function NotesProvider({ children }: { children: ReactNode }) {
               return true;
             }
             console.warn("[kortex] note not saved:", r.error);
+            toastRef.current(t("Note not saved"));
+            setItems((all) => {
+              const rest = { ...all };
+              delete rest[id];
+              return rest;
+            });
+            return false;
+          });
+        creating.current.set(id, ready);
+        return { item, ready };
+      },
+      createDecision: (title) => {
+        const id = isLiveData() ? crypto.randomUUID() : `n${Date.now().toString(36)}`;
+        const folder = TYPE_REGISTRY.decision.folder;
+        const slug = title.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || tx("file", "Untitled");
+        const today = todayIso();
+        // The same defaults the server stores (decided today, reviews after 3 and 6 months, first one as reminder).
+        const frame = decisionDefaults({}, today);
+        const item: KnowledgeItem = {
+          id,
+          type: "note",
+          dbType: "decision",
+          title: title.trim(),
+          path: `${folder}/${slug}.md`,
+          date: today,
+          time: new Date().toTimeString().slice(0, 5),
+          tags: [],
+          tldr: "",
+          links: [],
+          contentMd: decisionMarkdown(getLocale()),
+          cover: null,
+          icon: null,
+          actionItems: [],
+          metadata: frame.metadata,
+          remindAt: frame.remind_at,
+          manualPlacement: true,
+          folderSuggestion: null,
+          ...(isLiveData() ? { status: "processed" as const } : {}),
+        };
+        baseTypes[id] = "note";
+        baseLinks[id] = [];
+        setItems((all) => ({ ...all, [id]: item }));
+        if (!isLiveData()) return { item, ready: Promise.resolve(true) };
+        const ready = createDecisionAction({ id, title: item.title })
+          .catch((err: unknown) => ({ ok: false as const, error: String(err) }))
+          .then((r) => {
+            creating.current.delete(id);
+            if (r.ok) {
+              update(id, (i) => ({ ...i, path: r.data.path }));
+              return true;
+            }
+            console.warn("[kortex] decision not saved:", r.error);
             toastRef.current(t("Note not saved"));
             setItems((all) => {
               const rest = { ...all };

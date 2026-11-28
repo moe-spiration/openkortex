@@ -4,7 +4,7 @@ import { requestLocale } from "@/app/request-locale";
 import { enterRequestLocale } from "@/i18n/server";
 import { t } from "@/i18n";
 import { stripFlashcardsSection } from "@kortex/ai-core";
-import { DOMAIN_OBJECT_FOLDERS, isDomainObjectType, normalizeTimeframe, validateTypeMetadata, type Json, type KortexClient } from "@kortex/db";
+import { DOMAIN_OBJECT_FOLDERS, isDomainObjectType, loadSensitiveSets, normalizeTimeframe, validateTypeMetadata, type Json, type KortexClient } from "@kortex/db";
 import { validateMetadata } from "@/lib/objects/schema";
 import { parseTypedValue, typedFieldsOf } from "@/lib/typed/fields";
 import { dbTypeFor, tagName } from "@/lib/supabase/mapping";
@@ -16,6 +16,9 @@ import { setChecklistDone } from "./checklist";
 import { AGENT_ASSIGNEE } from "@/lib/tasks-board";
 import { mergeDailyMarkdown } from "@/lib/daily/merge";
 import { createNoteFor, freeSlug, setItemLookFor, updateNoteFor, type CreateNoteInput } from "@/server/notes/service";
+import { setFolderSensitive, setTagSensitive } from "@/server/sensitive";
+import { createDecisionFor, reminderToStore, type DecisionInput } from "@/server/plugins/decisions";
+import { excludeFromTopicFor } from "@/server/plugins/topics";
 
 const MANUAL_TASK_MARK = "manual";
 
@@ -84,6 +87,18 @@ export async function setItemLook(id: string, patch: { coverUrl?: string | null;
     await setItemLookFor(ctx, id, patch);
     return undefined;
   });
+}
+
+// --- Plugins: decision journal, topic pages ------------------------------------------------------
+
+/** Decision journal: a new decision in 10_Notes/Decisions with its follow-ups after 3 and 6 months. */
+export async function createDecision(input: DecisionInput): Promise<ActionResult<{ id: string; path: string }>> {
+  return run("createDecision", (ctx) => createDecisionFor(ctx, input));
+}
+
+/** Topic page: "Doesn't belong" for one linked entry. Returns the page's new Markdown. */
+export async function excludeFromTopic(topicId: string, itemId: string): Promise<ActionResult<{ contentMd: string }>> {
+  return run("excludeFromTopic", (ctx) => excludeFromTopicFor(ctx, topicId, itemId));
 }
 
 // --- Objects -------------------------------------------------------------------------------------
@@ -308,6 +323,29 @@ export async function tagItems(ids: string[], label: string, on: boolean): Promi
     if (on) await bumpTags(ctx.client, ctx.userId, [name], true);
     return undefined;
   });
+}
+
+// --- Sensitive folders and tags ----------------------------------------------------------------------------
+
+/**
+ * Marks a folder (with its subfolders) sensitive: its entries get no model call (summary, OCR, tags,
+ * embeddings) and stay out of radar, impulses, briefing and the AI's context. Undone by `on: false`.
+ */
+export async function setFolderSensitiveAction(path: string, on: boolean): Promise<ActionResult<{ path: string; affected: number }>> {
+  return run("setFolderSensitive", (ctx) => setFolderSensitive(ctx, path, on));
+}
+
+/** The folders and tags marked sensitive (none on a database without the columns). */
+export async function getSensitiveSets(): Promise<ActionResult<{ folders: string[]; tags: string[] }>> {
+  return run("getSensitiveSets", async (ctx) => {
+    const sets = await loadSensitiveSets(ctx.client, ctx.userId);
+    return { folders: [...sets.folders], tags: [...sets.tags] };
+  });
+}
+
+/** Marks a tag (with its subtags) sensitive, like a folder. */
+export async function setTagSensitiveAction(label: string, on: boolean): Promise<ActionResult<{ name: string; affected: number }>> {
+  return run("setTagSensitive", (ctx) => setTagSensitive(ctx, tagName(label) || label, on));
 }
 
 // --- Journal entries and flashcard decks (context menu) --------------------------------------------------
@@ -675,7 +713,8 @@ export async function setReminder(id: string, remindAt: string | null): Promise<
     const iso = remindAt === null ? null : new Date(remindAt).toISOString();
     const cur = await getItem(ctx.client, ctx.userId, id, ["id"] as const);
     if (!cur) throw new Error(t("Entry not found"));
-    await updateItem(ctx.client, ctx.userId, id, { remind_at: iso });
+    // A decision's review that is done moves on to the next review day.
+    await updateItem(ctx.client, ctx.userId, id, { remind_at: await reminderToStore(ctx, id, iso) });
     return undefined;
   });
 }
@@ -696,6 +735,19 @@ export async function patchWatch(id: string, patch: WatchPatch): Promise<ActionR
 export async function saveReadingState(itemId: string, state: Record<string, unknown>): Promise<ActionResult> {
   return run("saveReadingState", async (ctx) => {
     await updateItem(ctx.client, ctx.userId, itemId, { reading_state: state as Json });
+    return undefined;
+  });
+}
+
+// --- Ingest ------------------------------------------------------------------------------------
+
+/** "Retry processing" in the Inbox: a failed (or hanging) entry goes through the pipeline again. */
+export async function retryProcessing(id: string): Promise<ActionResult> {
+  return run("retryProcessing", async (ctx) => {
+    if (!isUuid(id)) throw new Error(t("item_id: invalid UUID"));
+    const { getServerDeps } = await import("@/server/deps");
+    const { retryIngest } = await import("@/server/ingest/retry");
+    await retryIngest(getServerDeps(), { ...ctx, mode: "session" }, id);
     return undefined;
   });
 }

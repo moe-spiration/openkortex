@@ -13,6 +13,7 @@ import type { AuthContext } from "../auth";
 import { queryEmbedding } from "../chat/retrieval";
 import { enforceLimits } from "../limits";
 import { getUserSettings } from "../repo";
+import { searchSourceFiles, type FileSearchResult } from "../files/service";
 import { preflight, route, type DepsProvider } from "../route";
 
 // GET /api/search?q=&limit=&type=&content=1 — hybrid search (vector + full text, RRF) over the
@@ -23,6 +24,8 @@ import { preflight, route, type DepsProvider } from "../route";
 // - limit:   1..50, default 10.
 // - type:    a registered item type (type-registry), optional.
 // - content: `1` adds `content_md` (capped) to every result, e.g. for filling a prompt.
+// - files:   `0` leaves out the file memory (files of the PC's source folders, `files` in the answer).
+// - source, year, tier: filters of the file hits (`onedrive`, `2024`, `2` = at least full text).
 //
 // Scope: a session or Supabase JWT searches as the user (RLS, the RPC uses auth.uid()); the owner
 // token and personal `kx_` tokens with the `search` scope use the service-role variant with an
@@ -45,6 +48,19 @@ export const SearchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(SEARCH_MAX_LIMIT).default(10),
   type: z.enum(KNOWLEDGE_ITEM_TYPES).optional(),
   content: flag,
+  /** `0` = no file hits (file memory). */
+  files: z
+    .enum(["1", "0", "true", "false"])
+    .optional()
+    .transform((v) => v !== "0" && v !== "false"),
+  source: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z][a-z0-9_-]{1,31}$/)
+    .optional(),
+  year: z.coerce.number().int().min(1900).max(2200).optional(),
+  tier: z.coerce.number().int().min(1).max(3).optional(),
   /** `0` = full text only (no query embedding). */
   semantic: z
     .enum(["1", "0", "true", "false"])
@@ -76,6 +92,12 @@ export interface SearchResponse {
   /** hybrid = vector + full text, text = full text only, recent = empty query listing. */
   mode: "hybrid" | "text" | "recent";
   results: SearchResult[];
+  /**
+   * Files of the PC's source folders (file memory) that match, with their source ref. Empty while
+   * the plugin is off or the database has no file memory. A file that became an entry is listed
+   * under `results` instead.
+   */
+  files: FileSearchResult[];
 }
 
 /** One line of plain text from a passage: no Markdown noise, whitespace collapsed. */
@@ -142,6 +164,11 @@ export async function searchVault(
   embed: (query: string) => Promise<{ embedding: number[]; model: string | null } | null>,
 ): Promise<SearchResponse> {
   const cap = (s: string | null | undefined) => (s ?? "").slice(0, CONTENT_MAX_CHARS);
+  const fileFilters = { source: q.source, year: q.year, tier: q.tier };
+  const files = (vector: { embedding: number[]; model: string | null } | null) =>
+    q.files && (q.q || q.source || q.year) && !q.type
+      ? searchSourceFiles(ctx, { queryText: q.q, queryEmbedding: vector?.embedding ?? null, filterEmbeddingModel: vector?.model ?? null, matchCount: Math.min(q.limit, 20), skipPromoted: true, ...fileFilters })
+      : Promise.resolve([] as FileSearchResult[]);
   if (!q.q) {
     const rows = await recent(ctx, q);
     return {
@@ -160,6 +187,7 @@ export async function searchVault(
         score: null,
         ...(q.content ? { content_md: cap(r.content_md) } : {}),
       })),
+      files: await files(null),
     };
   }
 
@@ -195,6 +223,7 @@ export async function searchVault(
       score: r.combined_score,
       ...(content ? { content_md: cap(content.get(r.item_id)) } : {}),
     })),
+    files: await files(vector),
   };
 }
 
@@ -209,6 +238,10 @@ export function createSearchHandlers(getDeps: DepsProvider) {
         type: params.get("type") || undefined,
         content: params.get("content") ?? undefined,
         semantic: params.get("semantic") ?? undefined,
+        files: params.get("files") ?? undefined,
+        source: params.get("source") || undefined,
+        year: params.get("year") || undefined,
+        tier: params.get("tier") || undefined,
       });
       const body = await searchVault(auth, q, async (text) => {
         // Same route and embedding lock as the copilot, so the vector side compares like with like.

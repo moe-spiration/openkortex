@@ -333,6 +333,18 @@ describe("POST /api/ingest web_clip", () => {
   });
 });
 
+describe("POST /api/ingest web_clip on a blocked site", () => {
+  it("keeps the capture as a bookmark on the last attempt instead of an error", async () => {
+    const failing = fakeFetch([{ match: () => true, respond: () => json({}, 403) }]);
+    const { h, db, drain } = make({ fetch: failing });
+    await h.POST(postJson(BASE, webClip({ title: "Konica Minolta: Leute | LinkedIn" })));
+    await drain();
+    const item = db.rows("knowledge_items")[0] as { status: string; content_md: string; metadata: { ingest: { state: string } } };
+    expect(item.status).not.toBe("error");
+    expect(item.metadata.ingest.state).toBe("done");
+  });
+});
+
 describe("POST /api/ingest other kinds", () => {
   const locator = {
     v: 1,

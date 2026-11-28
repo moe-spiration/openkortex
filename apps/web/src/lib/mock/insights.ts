@@ -347,7 +347,8 @@ export interface InsightsData {
   /** Keys of the "Für heute" picks (must exist in recommendations). */
   top: string[];
   /** fresh = cached today · stale = being refreshed · none = not generated yet · too_little = not enough data. */
-  impulses: "fresh" | "stale" | "none" | "too_little";
+  /** "twin": the digital twin is on and replaces the impulses (no model call, section hidden). */
+  impulses: "fresh" | "stale" | "none" | "too_little" | "twin";
 }
 
 const isoOf = (d: Date) => d.toISOString().slice(0, 10);

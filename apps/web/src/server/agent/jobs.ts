@@ -1,5 +1,5 @@
 import { byLocale } from "@kortex/i18n";
-import type { Json, KortexClient } from "@kortex/db";
+import { isMissingColumn, type Json, type KortexClient } from "@kortex/db";
 import { stepCountIs, streamText } from "ai";
 import { z } from "zod";
 import { t } from "@/i18n";
@@ -17,7 +17,6 @@ import {
 } from "@/lib/agent-jobs";
 import type { AuthContext } from "../auth";
 import {
-  AGENT_SKILLS,
   AgentActionSchema,
   AgentUndoSchema,
   SourceRegistry,
@@ -28,14 +27,19 @@ import {
   type AgentActionResult,
   type AgentSkill,
 } from "../chat/agent";
-import { AGENT_STEPS, agentPrepareStep, createAgentTools } from "../chat/agent-tools";
+import { AGENT_STEPS, agentPrepareStep, createAgentTools, writeToolNames } from "../chat/agent-tools";
+import { TWIN_PLUGIN, budgetShare, declaredSkillInstructions, isDeclaredSkillId, pluginOfSkill } from "@kortex/plugins";
+import { AgentSkillSchema } from "../chat/skills";
+import { loadDeclarative } from "../plugins/declarative";
+import { columnMissing, markColumnMissing } from "@kortex/db";
+import { pluginsFor } from "../plugins/state";
 import { ChatRequestSchema } from "../chat/contract";
 import { modelSettingsFor, toCitations } from "../chat/handler";
 import { copilotSystemPrompt } from "../chat/prompts";
 import { retrieveSources } from "../chat/retrieval";
 import type { ServerDeps } from "../deps";
 import { loadFocusContext } from "../digest/synthesis";
-import { withUsageContext } from "../limits/usage";
+import { pluginBudgetExceeded, withUsageContext } from "../limits/usage";
 import { localeOfSettings } from "../locale";
 import { getUserSettings } from "../repo";
 
@@ -48,11 +52,17 @@ import { getUserSettings } from "../repo";
  */
 
 type Ctx = { client: KortexClient; userId: string };
-export type JobDeps = Pick<ServerDeps, "log" | "now" | "loadCatalog" | "createModels">;
+/** `clients` and `env` (optional for tests) let a plugin's job check the plugin's budget share. */
+export type JobDeps = Pick<ServerDeps, "log" | "now" | "loadCatalog" | "createModels"> & Partial<Pick<ServerDeps, "clients" | "env">>;
 
 const JOB_COLUMNS = "id,title,prompt,skill,autonomy,status,origin,action_item_id,result,error,created_at,started_at,finished_at" as const;
 const ORDER_COLUMNS = "id,title,prompt,cadence,hour,weekday,autonomy,enabled,last_period" as const;
+/** The item-trigger columns (migration 20261128140000); read only where they exist. */
+const TRIGGER_COLUMNS = "trigger_kind,trigger_type,trigger_tag" as const;
+/** A database without a newer column: only the codes 42703 (Postgres) and PGRST204 (PostgREST). */
+export const missingColumn = isMissingColumn;
 const LIST_LIMIT = 40;
+const MAX_TRIGGER_TAG = 120;
 const MAX_SOURCES = 40;
 const MAX_STEPS_KEPT = 60;
 
@@ -93,11 +103,13 @@ const toView = (r: JobRow): JobView => ({
 export const JobInputSchema = z.object({
   prompt: z.string().trim().min(3).max(4000),
   title: z.string().trim().min(1).max(200).optional(),
-  skill: z.enum(AGENT_SKILLS).optional(),
+  skill: AgentSkillSchema.optional(),
   autonomy: z.enum(["read", "ask", "self"]).default("ask"),
-  origin: z.enum(["manual", "standing", "task", "presort"]).default("manual"),
+  origin: z.enum(["manual", "standing", "task", "presort", "event", "plugin"]).default("manual"),
   action_item_id: z.uuid().optional(),
   standing_order_id: z.uuid().optional(),
+  /** The plugin whose hook queued the job (origin "plugin"). */
+  plugin_id: z.string().regex(/^[a-z][a-z0-9-]{0,40}$/).optional(),
 });
 export type JobInput = z.input<typeof JobInputSchema>;
 
@@ -116,6 +128,8 @@ export async function createJob(ctx: Ctx, input: JobInput): Promise<JobView> {
       origin: job.origin,
       action_item_id: job.action_item_id ?? null,
       standing_order_id: job.standing_order_id ?? null,
+      // Only sent when set: a database without the column (migration 20261128140000) still takes jobs.
+      ...(job.plugin_id ? { plugin_id: job.plugin_id } : {}),
     })
     .select(JOB_COLUMNS)
     .single();
@@ -184,9 +198,23 @@ export async function runJob(deps: JobDeps, auth: AuthContext, jobId: string): P
   const job = toView(claimed[0] as JobRow);
 
   try {
+    // The plugin the job belongs to: the one whose hook queued it, else the one that brings its
+    // skill ("dossier" of Living dossiers). Its calls count against its budget share, and a job of
+    // a plugin that was switched off meanwhile does not run.
+    const pluginId = (await jobPluginId(ctx, job.id)) ?? (job.skill ? pluginOfSkill(job.skill) : null);
+    const plugins = await pluginsFor(ctx, deps.now());
+    if (pluginId) {
+      const r = plugins.get(pluginId);
+      if (!r?.enabled) throw new Error(t("The plugin of this job is switched off."));
+      if (deps.clients && deps.env && (await pluginBudgetExceeded({ clients: deps.clients, env: deps.env, log: deps.log, now: deps.now }, ctx.userId, pluginId, budgetShare(r), { failClosed: pluginId === TWIN_PLUGIN }).catch(() => pluginId === TWIN_PLUGIN)))
+        throw new Error(t("The plugin's share of the daily AI budget is used up. The job can run again tomorrow."));
+    }
+    // A declarative plugin's skill runs only while that plugin is on (its instructions come from the account).
+    const declared = await loadDeclarative(ctx.client, ctx.userId);
+    if (job.skill && isDeclaredSkillId(job.skill) && !declaredSkillInstructions(declared, job.skill)) throw new Error(t("The plugin of this job is switched off."));
     const settings = await getUserSettings(ctx.client, ctx.userId);
     await runWithLocale(localeOfSettings(settings), () =>
-      withUsageContext({ userId: ctx.userId }, async () => {
+      withUsageContext({ userId: ctx.userId, ...(pluginId ? { plugin: pluginId } : {}) }, async () => {
         const catalog = await deps.loadCatalog();
         const models = deps.createModels(modelSettingsFor(settings, undefined, catalog), catalog);
         const base = ChatRequestSchema.parse({
@@ -200,6 +228,7 @@ export async function runJob(deps: JobDeps, auth: AuthContext, jobId: string): P
           retrieveSources(auth, base, job.prompt, models, deps.log),
           loadFocusContext(ctx.client, ctx.userId),
         ]);
+        const pluginOn = (id: string) => plugins.enabled(id);
         const citations = toCitations(sources);
         const registry = new SourceRegistry(citations);
         const out: JobResult = { steps: [] };
@@ -211,6 +240,8 @@ export async function runJob(deps: JobDeps, auth: AuthContext, jobId: string): P
           registry,
           noteId: null,
           autonomy: job.autonomy,
+          pluginOn,
+          declared,
           events: {
             step: (s) => void (out.steps!.length < MAX_STEPS_KEPT && out.steps!.push({ ...s, at: deps.now().toISOString() })),
             sources: () => undefined,
@@ -222,7 +253,7 @@ export async function runJob(deps: JobDeps, auth: AuthContext, jobId: string): P
           model: models.chat(),
           system:
             copilotSystemPrompt("brain", citations, deps.now().toISOString().slice(0, 10), { focus }) +
-            agentPrompt(job.autonomy, (job.skill as AgentSkill | null) ?? undefined, false) +
+            agentPrompt(job.autonomy, (job.skill as AgentSkill | null) ?? undefined, false, { pluginOn, declared, writeTools: writeToolNames(pluginOn) }) +
             backgroundPrompt(),
           messages: [{ role: "user", content: job.prompt }],
           temperature: 0.3,
@@ -247,6 +278,18 @@ export async function runJob(deps: JobDeps, auth: AuthContext, jobId: string): P
     const message = (err instanceof Error ? err.message : String(err)).slice(0, 2000);
     await saveJob(ctx, job.id, { status: "error", error: message, finished_at: deps.now().toISOString() }, "running").catch(() => undefined);
   }
+}
+
+const PLUGIN_ID_KEY = "agent_jobs.plugin_id";
+
+/** The job's plugin_id; null when unset or on a database without the column (migration 20261128140000). */
+async function jobPluginId(ctx: Ctx, id: string): Promise<string | null> {
+  if (columnMissing(PLUGIN_ID_KEY)) return null;
+  const { data, error } = await ctx.client.from("agent_jobs").select("plugin_id").eq("user_id", ctx.userId).eq("id", id).maybeSingle();
+  if (missingColumn(error)) markColumnMissing(PLUGIN_ID_KEY);
+  if (error) return null;
+  const v = (data as { plugin_id?: unknown } | null)?.plugin_id;
+  return typeof v === "string" && v ? v : null;
 }
 
 /** Confirms a waiting job: carries out the proposed changes (all, or the picked ones). */
@@ -305,9 +348,13 @@ interface OrderRow {
   autonomy: string;
   enabled: boolean;
   last_period: string | null;
+  trigger_kind?: string | null;
+  trigger_type?: string | null;
+  trigger_tag?: string | null;
 }
 
 export const toOrderView = (r: OrderRow): StandingOrderView => ({
+  ...(r.trigger_kind === "item" ? { trigger: "item" as const, triggerType: r.trigger_type ?? null, triggerTag: r.trigger_tag ?? null } : {}),
   id: r.id,
   title: r.title,
   prompt: r.prompt,
@@ -322,23 +369,32 @@ export const toOrderView = (r: OrderRow): StandingOrderView => ({
 const MAX_ORDERS = 20;
 
 export async function listStandingOrders(ctx: Ctx): Promise<StandingOrderView[]> {
-  const { data, error } = await ctx.client.from("agent_standing_orders").select(ORDER_COLUMNS).eq("user_id", ctx.userId).order("created_at", { ascending: true }).limit(MAX_ORDERS);
+  const load = (cols: string) => ctx.client.from("agent_standing_orders").select(cols).eq("user_id", ctx.userId).order("created_at", { ascending: true }).limit(MAX_ORDERS);
+  let { data, error } = await load(`${ORDER_COLUMNS},${TRIGGER_COLUMNS}`);
+  if (error && missingColumn(error)) ({ data, error } = await load(ORDER_COLUMNS));
   if (error) throw new Error(`agent_standing_orders: ${error.message}`);
-  return ((data ?? []) as OrderRow[]).map(toOrderView);
+  return ((data ?? []) as unknown as OrderRow[]).map(toOrderView);
 }
 
-/** A standing order from one sentence ("Jeden Freitag meine Leseliste zusammenfassen"). Starts with "ask". */
+/**
+ * A standing order from one sentence ("Jeden Freitag meine Leseliste zusammenfassen", or with an
+ * item trigger "Wenn ein Beleg kommt, …"). Starts with "ask".
+ */
 export async function createStandingOrder(ctx: Ctx, text: string): Promise<StandingOrderView> {
   const parsed = parseStandingOrder(text.slice(0, 600));
   if (!parsed) throw new Error(t("Say when and what, for example: “Every Friday at 8 summarize my reading list”."));
   if ((await listStandingOrders(ctx)).length >= MAX_ORDERS) throw new Error(t("At most {n} standing orders.", { n: MAX_ORDERS }));
+  // The database allows at most 120 characters (agent_standing_orders_trigger_check).
+  if ((parsed.trigger?.tag?.length ?? 0) > MAX_TRIGGER_TAG) throw new Error(t("The tag is too long (at most {n} characters).", { n: MAX_TRIGGER_TAG }));
+  const trigger = parsed.trigger ? { trigger_kind: "item", trigger_type: parsed.trigger.type, trigger_tag: parsed.trigger.tag } : {};
   const { data, error } = await ctx.client
     .from("agent_standing_orders")
-    .insert({ user_id: ctx.userId, title: parsed.title, prompt: parsed.prompt, cadence: parsed.cadence, hour: parsed.hour, weekday: parsed.weekday, autonomy: "ask", enabled: true, last_period: null })
-    .select(ORDER_COLUMNS)
+    .insert({ user_id: ctx.userId, title: parsed.title, prompt: parsed.prompt, cadence: parsed.cadence, hour: parsed.hour, weekday: parsed.weekday, autonomy: "ask", enabled: true, last_period: null, ...trigger })
+    .select(parsed.trigger ? `${ORDER_COLUMNS},${TRIGGER_COLUMNS}` : ORDER_COLUMNS)
     .single();
+  if (error && parsed.trigger && missingColumn(error)) throw new Error(t("Orders that start on a new entry work once the database is updated."));
   if (error || !data) throw new Error(`agent_standing_orders: ${error?.message ?? "insert failed"}`);
-  return toOrderView(data as OrderRow);
+  return toOrderView(data as unknown as OrderRow);
 }
 
 export async function setStandingOrder(ctx: Ctx, id: string, patch: { enabled?: boolean; autonomy?: JobAutonomy }): Promise<void> {

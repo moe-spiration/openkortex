@@ -1,3 +1,5 @@
+import { REGISTERED_TYPES, typeLabel } from "@kortex/db";
+import { withLocale } from "@kortex/i18n";
 import { intlLocale, t, tn } from "@/i18n";
 
 /*
@@ -8,7 +10,7 @@ import { intlLocale, t, tn } from "@/i18n";
 
 export const JOB_STATUSES = ["queued", "running", "waiting", "done", "error", "cancelled"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
-export type JobOrigin = "manual" | "standing" | "task" | "presort";
+export type JobOrigin = "manual" | "standing" | "task" | "presort" | "event" | "plugin";
 export type JobAutonomy = "read" | "ask" | "self";
 
 export interface JobStep {
@@ -83,6 +85,15 @@ export interface StandingOrderView {
   autonomy: JobAutonomy;
   enabled: boolean;
   lastPeriod: string | null;
+  /**
+   * "item": the order runs when an entry was processed ("when a receipt arrives"), not on a
+   * schedule; `cadence`/`hour` are then unused. Absent or "schedule" on a scheduled order.
+   */
+  trigger?: "schedule" | "item";
+  /** Item trigger: the entry's type (null = any type). */
+  triggerType?: string | null;
+  /** Item trigger: a tag, its subtags included (null = any tag). */
+  triggerTag?: string | null;
 }
 
 /** Title of a job from its request: one line, at most 80 characters. */
@@ -150,6 +161,53 @@ export interface ParsedStandingOrder {
   prompt: string;
   /** The sentence as the user wrote it (shortened). */
   title: string;
+  /** Set when the sentence names an entry instead of a time ("When a receipt arrives, …"). */
+  trigger?: { type: string | null; tag: string | null };
+}
+
+const ITEM_TRIGGER =
+  /^(?:(?:when(?:ever)?|wenn|sobald)\s+(?:a|an|ein|eine|einer|new|neuer?|neues?)\s+(.+?)\s+(?:arrives|comes in|is saved|is added|kommt|eingeht|ankommt|reinkommt|landet|gespeichert wird)|(?:for (?:every|each)|with every|bei jede[mnr]|für jede[nrs]?|mit jede[mnr])\s+(?:new\s+|neue[mnrs]?\s+)?(.+?))\s*[,:]\s*(.+)$/is;
+const ANY_ENTRY = /(^|[^\p{L}])(entry|entries|item|items|capture|eintrag|eintrags|einträge|erfassung)($|[^\p{L}])/iu;
+const TAG_IN = /#([\p{L}\p{N}_/-]+)|(?:^|\s)(?:tag|tags|schlagwort)\s+([\p{L}\p{N}_/-]+)/iu;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Type names in English and German, longest first ("Daily note" before "Note"). */
+function typeNames(): Array<[string, string]> {
+  const names: Array<[string, string]> = [];
+  for (const type of REGISTERED_TYPES) {
+    for (const locale of ["en", "de"] as const) {
+      for (const name of withLocale(locale, () => typeLabel(type)).split("/")) if (name.trim()) names.push([type, name.trim().toLowerCase()]);
+    }
+    names.push([type, type.replace(/_/g, " ")]);
+  }
+  return names.sort((a, b) => b[1].length - a[1].length);
+}
+
+/**
+ * Reads an item trigger: "When a receipt arrives, file it under Finance", "Wenn ein Beleg mit
+ * #finanzen kommt: …", "Bei jedem Eintrag mit Tag projekt/x: …". Null when the sentence names no
+ * entry, type or tag.
+ */
+export function parseItemTrigger(text: string): ParsedStandingOrder | null {
+  const original = text.replace(/\s+/g, " ").trim();
+  const m = original.match(ITEM_TRIGGER);
+  if (!m) return null;
+  const head = (m[1] ?? m[2] ?? "").toLowerCase();
+  const body = (m[3] ?? "").replace(/^(bitte|please)\s+/i, "").trim();
+  if (body.length < 3) return null;
+  const tagMatch = head.match(TAG_IN);
+  const tag = (tagMatch?.[1] ?? tagMatch?.[2] ?? "").replace(/^#/, "") || null;
+  const rest = tagMatch ? head.replace(tagMatch[0], " ") : head;
+  const type = typeNames().find(([, name]) => new RegExp(`(^|[^\\p{L}])${escapeRe(name)}(e|en|n|s|es)?($|[^\\p{L}])`, "iu").test(rest))?.[0] ?? null;
+  if (!type && !tag && !ANY_ENTRY.test(rest)) return null;
+  return {
+    cadence: "daily",
+    hour: 0,
+    weekday: null,
+    prompt: body.charAt(0).toUpperCase() + body.slice(1),
+    title: jobTitle(original),
+    trigger: { type, tag },
+  };
 }
 
 /**
@@ -158,6 +216,8 @@ export interface ParsedStandingOrder {
  * my reading list". Null when the sentence names no schedule or nothing to do.
  */
 export function parseStandingOrder(text: string): ParsedStandingOrder | null {
+  const item = parseItemTrigger(text);
+  if (item) return item;
   const original = text.replace(/\s+/g, " ").trim();
   let rest = original;
   let cadence: "daily" | "weekly" | null = null;
@@ -204,12 +264,19 @@ export function parseStandingOrder(text: string): ParsedStandingOrder | null {
 }
 
 /** "Täglich um 06:00" / "Sonntags um 18:00": when a standing order runs. */
-export function scheduleLabel(order: Pick<StandingOrderView, "cadence" | "hour" | "weekday">): string {
+export function scheduleLabel(order: Pick<StandingOrderView, "cadence" | "hour" | "weekday" | "trigger" | "triggerType" | "triggerTag">): string {
+  if (order.trigger === "item") return triggerLabel(order);
   const hour = `${String(order.hour).padStart(2, "0")}:00`;
   if (order.cadence === "daily" || !order.weekday) return t("Daily at {hour}", { hour });
   // 2024-01-01 was a Monday.
   const weekday = new Intl.DateTimeFormat(intlLocale(), { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, order.weekday)));
   return t("Every {weekday} at {hour}", { weekday, hour });
+}
+
+/** "Bei neuem Eintrag: Beleg · #finanzen": what starts an item-triggered order. */
+export function triggerLabel(order: Pick<StandingOrderView, "triggerType" | "triggerTag">): string {
+  const what = [order.triggerType ? typeLabel(order.triggerType) : null, order.triggerTag ? `#${order.triggerTag}` : null].filter(Boolean).join(" · ");
+  return what ? t("On a new entry: {what}", { what }) : t("On every new entry");
 }
 
 /** The local moment a cron run looks at. `weekday` is ISO (1 Monday to 7 Sunday). */
@@ -227,8 +294,8 @@ export interface LocalMoment {
  * weekly: once per week, on its weekday from its hour on. A period that already ran (`lastPeriod`)
  * does not run again.
  */
-export function duePeriod(order: Pick<StandingOrderView, "cadence" | "hour" | "weekday" | "enabled" | "lastPeriod">, at: LocalMoment): string | null {
-  if (!order.enabled || at.hour < order.hour) return null;
+export function duePeriod(order: Pick<StandingOrderView, "cadence" | "hour" | "weekday" | "enabled" | "lastPeriod" | "trigger">, at: LocalMoment): string | null {
+  if (order.trigger === "item" || !order.enabled || at.hour < order.hour) return null;
   if (order.cadence === "weekly" && order.weekday !== at.weekday) return null;
   const period = order.cadence === "daily" ? at.date : at.week;
   return order.lastPeriod === period ? null : period;

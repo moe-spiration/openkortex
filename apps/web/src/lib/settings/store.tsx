@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/i18n";
+import { feature, t } from "@/i18n";
 import {
   createContext,
   useCallback,
@@ -35,6 +35,7 @@ import {
   type AppearancePrefs,
   type Density,
 } from "./appearance";
+import { parsePluginsState, resolveAll, type PluginsState, type ResolvedPlugin } from "@kortex/plugins";
 import { probeGpuWhenIdle } from "./gpu";
 import { REDUCED_MOTION_QUERY, applyMotion, motionChoice, osPrefersReducedMotion, resolveMotion, type MotionChoice, type MotionMode } from "./motion";
 import { checkUserSettingsPatch } from "./patch";
@@ -383,6 +384,29 @@ export function useSettings(): SettingsState {
   if (!s) throw new Error("useSettings must be used inside <SettingsProvider>");
   return s;
 }
+
+/**
+ * The user's plugins as the pages see them (packages/plugins): stored state plus manifest defaults.
+ * The browser knows no connector probes, so a default that depends on one (the server decides it)
+ * shows the manifest's default. Works outside <SettingsProvider> too (then all defaults).
+ */
+export function usePlugins(): { state: PluginsState; resolved: ResolvedPlugin[]; enabled: (id: string) => boolean } {
+  const plugins = useContext(Ctx)?.user.plugins;
+  return useMemo(() => {
+    const state = parsePluginsState(plugins);
+    const resolved = resolveAll(state);
+    return { state, resolved, enabled: (id: string) => resolved.find((r) => r.plugin.id === id)?.enabled ?? false };
+  }, [plugins]);
+}
+
+/** Whether one plugin is on for this user (see usePlugins). */
+export const usePluginEnabled = (id: string): boolean => usePlugins().enabled(id);
+
+/** The Griply hand-over: part of this edition (product.json) and its connector switched on. */
+export const useGriplyOn = (): boolean => {
+  const on = usePluginEnabled("griply");
+  return feature("griply") && on;
+};
 
 /**
  * Density of one view (Tactile Craft v2, decision 3). `scope` names the view ("spaces:all", "life", "inbox");

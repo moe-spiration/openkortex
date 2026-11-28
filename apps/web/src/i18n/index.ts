@@ -15,8 +15,10 @@ import ruheWebScr2 from "./de/ruhe-web-scr2.json";
 import ruheWebShell from "./de/ruhe-web-shell.json";
 import r2Motion from "./de/r2-motion.json";
 import r2Win from "./de/r2-win.json";
+import plugins from "./de/plugins.json";
+import besitz from "./de/besitz.json";
 
-for (const part of [app, shell, settings, views, content, lib, server, ruheWebLib, ruheWebScr1, ruheWebScr2, ruheWebShell, r2Motion, r2Win]) registerCatalog("de", part as Catalog);
+for (const part of [app, shell, settings, views, content, lib, server, ruheWebLib, ruheWebScr1, ruheWebScr2, ruheWebShell, r2Motion, r2Win, plugins, besitz]) registerCatalog("de", part as Catalog);
 
 export { PRODUCT_NAME, feature, getLocale, intlLocale, msg, setLocale, t, tFor, tn, tx } from "@kortex/i18n";
 export type { Locale };

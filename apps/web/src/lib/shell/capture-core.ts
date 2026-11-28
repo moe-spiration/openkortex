@@ -38,7 +38,7 @@ export interface TextCaptureOpts {
 }
 
 /** What can be captured. Text that is only a URL becomes a web clip, any other text a note. */
-export type CaptureInput = ({ text: string } & TextCaptureOpts) | { file: File };
+export type CaptureInput = ({ text: string } & TextCaptureOpts) | { file: File; /** A purchase photo (possessions plugin): read as a receipt, then the asset is made. */ purchase?: boolean };
 
 export const ACTIVE_STATUSES: readonly CaptureStatus[] = ["sending", "inbox", "processing"];
 export const isActive = (j: Pick<CaptureJob, "status">) => ACTIVE_STATUSES.includes(j.status);

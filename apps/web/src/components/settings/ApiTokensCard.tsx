@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Ico } from "@/components/shell/icons";
 import { useShell } from "@/lib/shell/store";
 import { isLiveData } from "@/lib/workspace-data";
-import { createApiToken, deleteApiToken, listApiTokens, revokeApiToken } from "@/server/auth/api-tokens/actions";
-import { NAME_MAX, tokenState, type ApiTokenRow } from "@/server/auth/api-tokens/tokens";
+import { createApiToken, deleteApiToken, listApiTokens, revokeApiToken, setApiTokenMcpScopes } from "@/server/auth/api-tokens/actions";
+import { MCP_TOKEN_SCOPES, NAME_MAX, mcpScopesOf, tokenState, withMcpScopes, type ApiTokenRow, type McpTokenScope } from "@/server/auth/api-tokens/tokens";
 import { card } from "@/app/(workspace)/settings/rows";
 import { intlLocale, msg, t, tx } from "@/i18n";
 
@@ -19,6 +19,45 @@ function lastUsed(iso: string | null, now: number): string {
   if (min < 24 * 60) return t("last used {n} h ago", { n: Math.floor(min / 60) });
   return t("last used on {date}", { date: day(iso) });
 }
+
+/** What each MCP scope lets an AI app do over the MCP server. */
+const MCP_SCOPE_LABEL: Record<McpTokenScope, () => string> = {
+  "mcp:read": () => t("Read"),
+  "mcp:write": () => t("Write"),
+  "mcp:sections": () => t("Own sections"),
+  "mcp:receipts": () => t("Receipts and cases only"),
+  "mcp:twin": () => t("Digital twin"),
+};
+
+function McpScopes({ value, onToggle, disabled }: { value: readonly string[]; onToggle: (scope: McpTokenScope) => void; disabled?: boolean }) {
+  return (
+    <span className="kxh-row" style={{ gap: 6, flexWrap: "wrap" }} role="group" aria-label={t("MCP access")}>
+      <span className="kx-help">MCP:</span>
+      {MCP_TOKEN_SCOPES.map((s) => (
+        <button
+          key={s}
+          type="button"
+          className={`kx-btn kx-btn--sm ${value.includes(s) ? "kx-btn--secondary" : "kx-btn--ghost"}`}
+          aria-pressed={value.includes(s)}
+          disabled={disabled}
+          onClick={() => onToggle(s)}
+        >
+          {MCP_SCOPE_LABEL[s]()}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** What a token is for, from its stored scopes (capture, search, ask; MCP is shown separately). */
+function scopeLabel(scopes: readonly string[]): string {
+  const capture = scopes.includes("ingest");
+  if (scopes.includes("ask")) return capture ? t("Capture, search and ask") : t("Search and ask");
+  if (scopes.includes("search")) return capture ? t("Capture and search") : tx("token scope", "Search");
+  return capture ? tx("token scope", "Capture") : t("MCP only");
+}
+
+const toggled = (list: readonly string[], s: string) => (list.includes(s) ? list.filter((x) => x !== s) : [...list, s]);
 
 const STATE = {
   active: { cls: "kx-status--done", text: msg("Active") },
@@ -43,6 +82,11 @@ export function ApiTokensCard() {
   const [confirming, setConfirming] = useState<string | null>(null);
   // Read access (desktop launcher search) is opt-in per token.
   const [search, setSearch] = useState(false);
+  // MCP access (AI apps over the MCP server) is opt-in per token and scope.
+  const [mcp, setMcp] = useState<string[]>([]);
+  // Capture into the Inbox: on for a plain token; once MCP scopes are chosen only when ticked.
+  const [ingestChoice, setIngestChoice] = useState<boolean | null>(null);
+  const ingest = ingestChoice ?? mcp.length === 0;
 
   const load = useCallback(async () => {
     const r = await listApiTokens();
@@ -62,12 +106,14 @@ export function ApiTokensCard() {
   const create = async () => {
     if (busy) return;
     setBusy(true);
-    const r = await createApiToken(name, null, { search });
+    const r = await createApiToken(name, null, { ingest, search, mcp });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setError(null);
     setName("");
     setSearch(false);
+    setMcp([]);
+    setIngestChoice(null);
     setFresh(r.data.token);
     showToast(t("Token created"));
     void load();
@@ -113,6 +159,19 @@ export function ApiTokensCard() {
         {label}
       </button>
     );
+  };
+
+  /** Changes the MCP scopes of one token (optimistic, restored when the server refuses). */
+  const changeMcp = async (row: ApiTokenRow, scope: McpTokenScope) => {
+    const next = withMcpScopes(row.scopes, toggled(mcpScopesOf(row.scopes), scope));
+    const before = rows;
+    setRows((list) => (list ?? []).map((x) => (x.id === row.id ? { ...x, scopes: next } : x)));
+    const r = await setApiTokenMcpScopes(row.id, mcpScopesOf(next));
+    if (!r.ok) {
+      setRows(before);
+      return setError(r.error);
+    }
+    setError(null);
   };
 
   const copy = async (text: string) => {
@@ -161,9 +220,15 @@ export function ApiTokensCard() {
             </button>
           </div>
           <label className="kxh-row kx-help" style={{ gap: 8, cursor: "pointer" }}>
+            <input type="checkbox" className="kx-check" checked={ingest} onChange={(e) => setIngestChoice(e.target.checked)} />
+            <span>{t("May capture into the Inbox (extension, Windows app, scripts)")}</span>
+          </label>
+          <label className="kxh-row kx-help" style={{ gap: 8, cursor: "pointer" }}>
             <input type="checkbox" className="kx-check" checked={search} onChange={(e) => setSearch(e.target.checked)} />
             <span>{t("May also search and ask in the vault (Windows: search, prompts, questions, live coaching)")}</span>
           </label>
+          <McpScopes value={mcp} onToggle={(s) => setMcp((m) => toggled(m, s))} disabled={busy} />
+          <span className="kx-help">{t("MCP access is for AI apps that use your vault over the MCP server. Without a choice the token cannot use it; the digital twin (profile pages about you) is only included when you choose it.")}</span>
 
           {fresh && (
             <div style={{ display: "grid", gap: 8 }}>
@@ -209,10 +274,11 @@ export function ApiTokensCard() {
                         {r.name}
                       </span>
                       <span className="kx-help">
-                        {r.token_prefix}… · {r.scopes.includes("ask") ? t("Capture, search and ask") : r.scopes.includes("search") ? t("Capture and search") : tx("token scope", "Capture")}
+                        {r.token_prefix}… · {scopeLabel(r.scopes)}
                         {r.scopes.includes("sync") ? ` · ${t("Vault sync")}` : ""} · {t("created on {date}", { date: day(r.created_at) })} · {lastUsed(r.last_used_at, now)}
                         {r.expires_at && state === "active" ? ` · ${t("expires on {date}", { date: day(r.expires_at) })}` : ""}
                       </span>
+                      {state === "active" && <McpScopes value={mcpScopesOf(r.scopes)} onToggle={(s) => void changeMcp(r, s)} />}
                     </span>
                     <span className={`kx-status ${chip.cls}`}>{t(chip.text)}</span>
                     {state === "active" && confirmButton(r, "revoke")}

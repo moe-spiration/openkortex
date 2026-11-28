@@ -5,6 +5,8 @@ import {
   MAX_ACTIVE_TOKENS,
   scopesFor,
   tokenState,
+  wantsIngest,
+  withMcpScopes,
   type ApiTokenRow,
   type TokenScope,
 } from "./tokens";
@@ -66,9 +68,14 @@ export async function createToken(
   userId: string,
   nameInput: string,
   now: Date,
-  options: { expiresInDays?: number | null; search?: boolean; ask?: boolean; sync?: boolean } = {},
+  options: { expiresInDays?: number | null; ingest?: boolean; search?: boolean; ask?: boolean; sync?: boolean; mcp?: readonly unknown[] } = {},
 ): Promise<{ token: string; row: ApiTokenRow }> {
   const name = cleanName(nameInput);
+  const scopes = withMcpScopes(
+    scopesFor({ ingest: wantsIngest(options.ingest, options.mcp ?? []), search: options.search, ask: options.ask, sync: options.sync }),
+    options.mcp ?? [],
+  );
+  if (!scopes.length) throw new Error(t("Choose at least one use for the token."));
   const existing = await listTokens(client, userId);
   if (existing.filter((t) => tokenState(t, now) === "active").length >= MAX_ACTIVE_TOKENS) {
     throw new Error(t("At most {max} active tokens. Please revoke one first.", { max: MAX_ACTIVE_TOKENS }));
@@ -84,13 +91,29 @@ export async function createToken(
       name,
       token_hash: hashToken(raw),
       token_prefix: tokenPrefix(raw),
-      scopes: scopesFor({ search: options.search, ask: options.ask, sync: options.sync }),
+      scopes,
       expires_at,
     })
     .select(COLUMNS)
     .single();
   if (error) throw error;
   return { token: raw, row: data as ApiTokenRow };
+}
+
+/** Sets the MCP scopes of an active token (the other scopes stay). Needs migration 20261128400200 (column grant). */
+export async function setTokenMcpScopes(client: KortexClient, userId: string, id: string, mcp: readonly unknown[]): Promise<ApiTokenRow> {
+  const { data: cur, error: readError } = await client.from("api_tokens").select(COLUMNS).eq("id", id).eq("user_id", userId).is("revoked_at", null).maybeSingle();
+  if (readError) throw readError;
+  if (!cur) throw new Error(t("Token not found or already revoked."));
+  const { data, error } = await client
+    .from("api_tokens")
+    .update({ scopes: withMcpScopes((cur as ApiTokenRow).scopes ?? [], mcp) })
+    .eq("id", id)
+    .eq("user_id", userId)
+    .select(COLUMNS)
+    .single();
+  if (error) throw error;
+  return data as ApiTokenRow;
 }
 
 export async function revokeToken(client: KortexClient, userId: string, id: string, now: Date): Promise<void> {

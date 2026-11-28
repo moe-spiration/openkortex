@@ -4,10 +4,11 @@ import type { Json, KortexClient } from "@kortex/db";
  * kortex.user_insights (migration 20261026010000): derived per-user state.
  *   life_vision / <area key>   { text }
  *   impulses    / ""           cached Insights recommendations (see server/insights/impulses.ts)
+ *   twin_hints  / ISO week     the digital twin's hints of a week, twin_feedback / "" their votes (server/plugins/twin.ts)
  * Always filtered by user_id on top of RLS.
  */
 
-export type InsightKind = "life_vision" | "impulses" | "life_reflect" | "briefing";
+export type InsightKind = "life_vision" | "impulses" | "life_reflect" | "briefing" | "twin_hints" | "twin_feedback";
 
 export interface InsightRow {
   kind: string;

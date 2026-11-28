@@ -406,7 +406,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       addCapture: (job) => setCaptures((c) => [localJob(job), ...c]),
       upsertCapture,
       dismissCapture,
-      inboxActive: INBOX_ACTIVE.length + captures.filter(isActive).length,
+      inboxActive: INBOX_ACTIVE.filter((a) => !a.failed).length + captures.filter(isActive).length,
       rec,
       startRec,
       stopRec: (save) => {

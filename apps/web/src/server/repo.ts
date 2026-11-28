@@ -8,6 +8,7 @@ import {
 } from "@kortex/ai-core";
 import {
   DOMAIN_OBJECT_TYPES,
+  refreshHighlightSection,
   syncSourceTasks,
   type Insert,
   type Json,
@@ -234,6 +235,10 @@ export async function insertHighlight(
 ): Promise<string> {
   const { data, error } = await c.from("item_highlights").insert(row).select("id").single();
   if (error || !data) fail("insert highlight", error);
+  // The entry's Markdown carries its highlights too ("## Highlights", portable with the folder).
+  await refreshHighlightSection(c, row.user_id, row.item_id).catch((e: unknown) =>
+    console.warn("[kortex] highlight section not refreshed:", e instanceof Error ? e.message : String(e)),
+  );
   return (data as { id: string }).id;
 }
 

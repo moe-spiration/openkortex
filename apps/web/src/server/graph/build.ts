@@ -1,4 +1,5 @@
 import { tagDomain } from "@kortex/ui";
+import { TWIN_FOLDER } from "@kortex/plugins";
 import type { ItemType } from "@/lib/workspace-data";
 import {
   EDGE_KINDS,
@@ -30,6 +31,8 @@ export interface ItemLite {
   /** related_item_ids */
   related: string[];
   updatedAt: string;
+  /** folder_path (the twin view finds the twin pages by it). */
+  folder?: string;
 }
 
 export interface ExtraEdges {
@@ -109,10 +112,28 @@ export function mergeEdges(items: ItemLite[], extra: ExtraEdges): Merged[] {
   return [...merged.values()];
 }
 
+/**
+ * The twin view: the digital twin's pages plus the entries they link to ([[sources]] and related ids)
+ * that pass the filters. The pages themselves always stay.
+ */
+export function twinItems(all: ItemLite[], extra: ExtraEdges, q: GraphQuery, now = new Date()): { items: ItemLite[]; hubs: Set<string> } {
+  const hubs = new Set(all.filter((i) => i.folder === TWIN_FOLDER).map((i) => i.id));
+  const near = new Set<string>();
+  for (const i of all) if (hubs.has(i.id)) for (const r of i.related) near.add(r);
+  for (const i of all) if (!hubs.has(i.id) && i.related.some((r) => hubs.has(r))) near.add(i.id);
+  for (const [s, t] of extra.wiki) {
+    if (hubs.has(s)) near.add(t);
+    if (hubs.has(t)) near.add(s);
+  }
+  const passing = new Set(filterItems(all.filter((i) => near.has(i.id) && !hubs.has(i.id)), q, now).map((i) => i.id));
+  return { items: all.filter((i) => hubs.has(i.id) || passing.has(i.id)), hubs };
+}
+
 /** Graph for the filtered items, capped at `q.limit` nodes (best connected first, then newest). Positions are zero until layout. */
 export function buildGraph(all: ItemLite[], extra: ExtraEdges, q: GraphQuery, opts: BuildOptions = {}): GraphData {
   const now = opts.now ?? new Date();
-  const matching = filterItems(all, q, now);
+  const twin = q.center === "twin" ? twinItems(all, extra, q, now) : null;
+  const matching = twin ? twin.items : filterItems(all, q, now);
   const edges0 = mergeEdges(matching, extra);
 
   const degree = new Map<string, number>();
@@ -120,8 +141,10 @@ export function buildGraph(all: ItemLite[], extra: ExtraEdges, q: GraphQuery, op
     degree.set(e.a, (degree.get(e.a) ?? 0) + 1);
     degree.set(e.b, (degree.get(e.b) ?? 0) + 1);
   }
+  // The twin's pages are kept first, whatever the cap.
+  const hubFirst = (x: ItemLite, y: ItemLite) => (twin ? Number(twin.hubs.has(y.id)) - Number(twin.hubs.has(x.id)) : 0);
   const ranked = [...matching].sort(
-    (x, y) => (degree.get(y.id) ?? 0) - (degree.get(x.id) ?? 0) || (x.updatedAt < y.updatedAt ? 1 : x.updatedAt > y.updatedAt ? -1 : 0) || (x.id < y.id ? -1 : 1),
+    (x, y) => hubFirst(x, y) || (degree.get(y.id) ?? 0) - (degree.get(x.id) ?? 0) || (x.updatedAt < y.updatedAt ? 1 : x.updatedAt > y.updatedAt ? -1 : 0) || (x.id < y.id ? -1 : 1),
   );
   const kept = ranked.slice(0, q.limit);
   const keptIds = new Set(kept.map((i) => i.id));
@@ -143,6 +166,7 @@ export function buildGraph(all: ItemLite[], extra: ExtraEdges, q: GraphQuery, op
       updated: i.updatedAt,
       x: 0,
       y: 0,
+      ...(twin?.hubs.has(i.id) ? { hub: true } : {}),
     }))
     // Stable order for the index tuples: most connected first.
     .sort((x, y) => y.degree - x.degree || (x.id < y.id ? -1 : 1));

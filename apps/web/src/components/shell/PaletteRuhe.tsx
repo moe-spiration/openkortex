@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
 import { ALL_ITEMS, NOTE_TYPES, OBJECT_ITEMS, RECENT_NOTE_IDS, VAULT_TREE, isLiveData, noteById, workspaceSnapshot } from "@/lib/workspace-data";
-import { searchVault } from "@/lib/api/client";
-import { REMOTE_DEBOUNCE_MS, REMOTE_MIN_CHARS, hitFromSearch, mergePaletteHits, type PaletteHit } from "@/lib/shell/palette-search";
+import { promoteFile, searchVault } from "@/lib/api/client";
+import { REMOTE_DEBOUNCE_MS, REMOTE_MIN_CHARS, fileHitSub, hitFromSearch, mergePaletteHits, type PaletteHit } from "@/lib/shell/palette-search";
+import type { FileSearchResult } from "@/server/files/service";
+import { useOpenItem } from "./CopilotLive";
 import { canBrief, entrySubtitle, isSingleTerm, matchFolders } from "@/lib/shell/palette-ruhe";
 import { useCapture } from "@/lib/shell/capture";
 import { useCopilotChat } from "@/lib/shell/copilot-chat";
@@ -69,13 +71,14 @@ export function PaletteRuhe({ jumps, commands }: { jumps: (close: () => void) =>
   const q = text.trim();
   const ql = q.toLowerCase();
 
-  const [remote, setRemote] = useState<{ q: string; hits: PaletteHit[] } | null>(null);
+  const [remote, setRemote] = useState<{ q: string; hits: PaletteHit[]; files: FileSearchResult[] } | null>(null);
+  const openItem = useOpenItem();
   useEffect(() => {
     if (moving || !isLiveData() || q.length < REMOTE_MIN_CHARS) return;
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       searchVault(q, { limit: 8, signal: ctl.signal })
-        .then((r) => setRemote({ q, hits: r.results.map(hitFromSearch) }))
+        .then((r) => setRemote({ q, hits: r.results.map(hitFromSearch), files: (r.files ?? []).slice(0, 4) }))
         .catch(() => {
           /* offline, rate limit, aborted: the local results stay */
         });
@@ -86,6 +89,16 @@ export function PaletteRuhe({ jumps, commands }: { jumps: (close: () => void) =>
     };
   }, [q, moving]);
   const remoteHits = remote && remote.q === q ? remote.hits : null;
+  // File memory: files of the PC's source folders. Opening one makes it an entry (promotion).
+  const remoteFiles = remote && remote.q === q ? remote.files : [];
+  const openFile = (f: FileSearchResult) => {
+    close();
+    if (f.item_id) return openItem(f.item_id);
+    if (f.sensitive) return showToast(t("“{name}” lies in a sensitive folder: open it on your PC", { name: f.name }));
+    promoteFile(f.file_id)
+      .then((r) => openItem(r.item_id))
+      .catch(() => showToast(t("Could not open “{name}”", { name: f.name })));
+  };
 
   const entries: Entry[] = useMemo(() => {
     const today = workspaceSnapshot().today;
@@ -201,6 +214,11 @@ export function PaletteRuhe({ jumps, commands }: { jumps: (close: () => void) =>
           },
         })),
       });
+    if (remoteFiles.length)
+      out.push({
+        label: t("Files"),
+        rows: remoteFiles.map((f) => ({ key: "s:" + f.file_id, icon: "folder" as IconId, label: f.name, sub: fileHitSub(f), run: () => openFile(f) })),
+      });
     const acts: Row[] = [];
     if (q)
       acts.push({
@@ -235,9 +253,9 @@ export function PaletteRuhe({ jumps, commands }: { jumps: (close: () => void) =>
     if (cmdRows.length && (q || !entries.length)) out.push({ label: t("Commands"), rows: cmdRows.map((c) => ({ key: "c:" + c.label, icon: c.icon, label: c.label, sub: c.hint, run: c.run })) });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moving, q, ql, entries, entry?.id, fav, question, chat.live]);
+  }, [moving, q, ql, entries, remoteFiles, entry?.id, fav, question, chat.live]);
 
-  const nothing = !moving && !!q && !entries.length && !groups.some((g) => g.label === t("Jump to") || g.label === t("Commands"));
+  const nothing = !moving && !!q && !entries.length && !remoteFiles.length && !groups.some((g) => g.label === t("Jump to") || g.label === t("Commands"));
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (moving && (e.key === "Escape" || (e.key === "Backspace" && !text))) {

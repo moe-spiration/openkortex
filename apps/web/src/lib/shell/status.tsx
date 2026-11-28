@@ -82,7 +82,7 @@ export function ShellStatusProvider({ children }: { children: ReactNode }) {
       return {
         live,
         gardener: MOCK_GARDENER,
-        inboxCount: INBOX_ACTIVE.length + captures.filter(isActive).length,
+        inboxCount: INBOX_ACTIVE.filter((a) => !a.failed).length + captures.filter(isActive).length,
         // Prototype parity: the mock meeting is a running live session (W1 chip, hover, card, clip).
         meeting: { ...LIVE_MEETING, processing: false, live: true, startedAt: null },
         data: null,
@@ -94,7 +94,7 @@ export function ShellStatusProvider({ children }: { children: ReactNode }) {
       live,
       gardener: data ? gardenerView(data, tz) : { label: "AI Gardener", detail: t("Loading status"), tone: "synced" },
       // Until the first poll answers: the server-rendered snapshot plus active captures.
-      inboxCount: data ? data.queued + data.processing + sending : INBOX_ACTIVE.length + captures.filter(isActive).length,
+      inboxCount: data ? data.queued + data.processing + sending : INBOX_ACTIVE.filter((a) => !a.failed).length + captures.filter(isActive).length,
       meeting: data?.meeting ? meetingView(data.meeting, tz) : null,
       data,
       refresh,
