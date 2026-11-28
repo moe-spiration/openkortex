@@ -4,8 +4,11 @@
 //   1. source_url  normalisierte URL (`source_url_norm`, partiell UNIQUE je Nutzer) bzw. Altbestand über `source_url`
 //   2. external_id externe ID laut Typ-Registry (`idKeys`: isbn, imdb_id, message_id) in metadata, gleicher
 //                  Typ; exakter Vergleich der normalisierten Form (generierte Spalte `external_ids`)
-//   3. content_hash SHA-256 über den normalisierten Text, gleicher Typ (nur ab MIN_HASH_CHARS Zeichen)
-//   4. title       Titel-/Entity-Match (`matchKey`) nur für Objekte und Film/Buch/Produkt/Ort, ohne Metadaten-Konflikt
+//   3. content_hash SHA-256 über den normalisierten Text, gleicher Typ (nur ab MIN_HASH_CHARS Zeichen);
+//                  Dateien: `file:` + SHA-256 der Bytes, jeder Typ (Dropzone, Handy-Upload, Mail, später der Index)
+//   4. source_path quellrelativer Pfad einer Datei (`vault:…`, `onedrive:…`, source-ref.ts) gegen
+//                  `metadata.original.ref`, jeder Typ
+//   5. title       Titel-/Entity-Match (`matchKey`) nur für Objekte und Film/Buch/Produkt/Ort, ohne Metadaten-Konflikt
 // Semantische Ähnlichkeit (Embeddings) ist nur ein Vorschlag (`suggestSimilar`), nie ein Auto-Merge.
 //
 // `mergeInto` ergänzt statt zu überschreiben: Titel, Ordner und manuelle Platzierung des bestehenden
@@ -16,6 +19,8 @@ import type { Insert, KortexClient, Row } from "./client";
 import "./i18n";
 import { isDomainObjectType } from "./domain";
 import { REGISTERED_TYPES, typeIdKeys } from "./type-registry";
+import { originalOf } from "./filing";
+import { parseSourceRef } from "./source-ref";
 
 // Web-Standard-Globals (Node, Browser, Hermes) lokal deklariert: eine `lib: dom`-Referenz würde in alle
 // Pakete durchschlagen, die @kortex/db als Quelle einbinden.
@@ -215,6 +220,16 @@ export interface DedupCandidate {
   urlIdentity?: boolean;
   /** Precomputed `content_hash` (files: `fileHash` of the bytes); replaces the text hash. */
   hash?: string | null;
+  /**
+   * Source-relative path of the file the candidate is (`vault:60_Documents/x.pdf`, later `onedrive:...`,
+   * see source-ref.ts). Matches an item whose original lies there (`metadata.original.ref`).
+   */
+  sourceRef?: string | null;
+  /**
+   * The source folder compares names case-insensitively (a vault on Windows or macOS: md-sync passes
+   * CASE_INSENSITIVE_FS). Default: true for cloud drives (`onedrive`, `gdrive`, `dropbox`), false otherwise.
+   */
+  sourceCaseInsensitive?: boolean;
   /** Merge: append differing content as a dated section (default true). */
   appendContent?: boolean;
   /** Capture time for the merge note (default: now). */
@@ -225,6 +240,10 @@ export interface DedupKeys {
   source_url_norm: string | null;
   content_hash: string | null;
   externalIds: { key: string; value: string }[];
+  /** Normalised source reference of a file (`vault:...`), see `sourcePathKey`. */
+  source_ref: string | null;
+  /** Whether `source_ref` was folded to lower case (case-insensitive source). */
+  source_ci: boolean;
 }
 
 export async function dedupKeys(c: DedupCandidate): Promise<DedupKeys> {
@@ -232,6 +251,55 @@ export async function dedupKeys(c: DedupCandidate): Promise<DedupKeys> {
     source_url_norm: c.urlIdentity === false ? null : urlKey(c.sourceUrl),
     content_hash: c.hash ?? (await contentHash(c.contentMd, minHashChars(c.type))),
     externalIds: externalIds(c.type, c.metadata),
+    source_ref: sourcePathKey(c.sourceRef, sourceCaseInsensitive(c)),
+    source_ci: sourceCaseInsensitive(c),
+  };
+}
+
+/** Cloud drives compare file names case-insensitively on every platform. */
+const CASE_INSENSITIVE_SOURCES = new Set(["onedrive", "gdrive", "dropbox"]);
+
+function sourceCaseInsensitive(c: Pick<DedupCandidate, "sourceRef" | "sourceCaseInsensitive">): boolean {
+  if (typeof c.sourceCaseInsensitive === "boolean") return c.sourceCaseInsensitive;
+  const ref = parseSourceRef(c.sourceRef);
+  return !!ref && CASE_INSENSITIVE_SOURCES.has(ref.source);
+}
+
+/**
+ * Dedup key of a file location: the parsed source reference (`vault:60_Documents/x.pdf`); null for
+ * anything that is not one (absolute paths are never keys). Folded to lower case only for a source whose file
+ * system ignores case (`caseInsensitive`); on a case-sensitive one `A.pdf` and `a.pdf` are two files.
+ */
+export function sourcePathKey(ref: string | null | undefined, caseInsensitive = false): string | null {
+  const parsed = parseSourceRef(ref);
+  if (!parsed) return null;
+  const p = parsed.path.normalize("NFC");
+  return `${parsed.source}:${caseInsensitive ? p.toLowerCase() : p}`;
+}
+
+/** `metadata.original.ref` of a stored item as a key, folded like the candidate's. */
+const originalRefKey = (metadata: unknown, caseInsensitive: boolean): string | null =>
+  sourcePathKey(originalOf(metadata)?.ref ?? null, caseInsensitive);
+
+/**
+ * Dedup candidate of a file (dropzone, phone upload, mail attachment, later the source-folder index): the
+ * byte hash identifies the content whatever type the pipeline makes of it, the source path its location.
+ */
+export function fileCandidate(input: {
+  type: string;
+  title: string;
+  hash: string;
+  sourceRef?: string | null;
+  sourceCaseInsensitive?: boolean;
+  platform?: string;
+}): DedupCandidate {
+  return {
+    type: input.type,
+    title: input.title,
+    hash: input.hash,
+    sourceRef: input.sourceRef ?? null,
+    ...(typeof input.sourceCaseInsensitive === "boolean" ? { sourceCaseInsensitive: input.sourceCaseInsensitive } : {}),
+    ...(input.platform ? { platform: input.platform } : {}),
   };
 }
 
@@ -245,7 +313,7 @@ export async function dedupColumns(
 
 // --- Treffer ---------------------------------------------------------------------------------
 
-export type DuplicateReason = "source_url" | "external_id" | "content_hash" | "title";
+export type DuplicateReason = "source_url" | "external_id" | "content_hash" | "source_path" | "title";
 
 export const DEDUP_COLUMNS =
   "id,type,title,summary,content_md,source_url,source_url_norm,content_hash,folder_path,folder_id,is_manual_placement,tags,metadata,status";
@@ -274,7 +342,7 @@ export interface DuplicateHit {
 }
 
 type Stage = DuplicateReason;
-const STAGES: readonly Stage[] = ["source_url", "external_id", "content_hash", "title"];
+const STAGES: readonly Stage[] = ["source_url", "external_id", "content_hash", "source_path", "title"];
 
 function matches(stage: Stage, item: DedupItem, c: DedupCandidate, k: DedupKeys): boolean {
   if (item.id === c.excludeId) return false;
@@ -297,6 +365,9 @@ function matches(stage: Stage, item: DedupItem, c: DedupCandidate, k: DedupKeys)
         item.content_hash === k.content_hash &&
         (item.type === c.type || k.content_hash.startsWith(FILE_HASH_PREFIX))
       );
+    case "source_path":
+      // The same file location (any type): the entry whose original lies there.
+      return !!k.source_ref && originalRefKey(item.metadata, k.source_ci) === k.source_ref;
     case "title": {
       if (item.type !== c.type || !isTitleIdentityType(c.type)) return false;
       const key = matchKey(c.title);
@@ -408,6 +479,19 @@ export async function findDuplicate(
           : base().eq("type", c.type).eq("content_hash", k.content_hash),
       )),
     );
+  if (k.source_ref) {
+    const ref = parseSourceRef(c.sourceRef);
+    // metadata.original.ref is stored as written; a case-insensitive source looks it up with ILIKE (wildcards
+    // escaped), a case-sensitive one exactly. The matcher then compares the normalised keys.
+    if (ref) {
+      const value = `${ref.source}:${ref.path}`;
+      const { data, error } = k.source_ci
+        ? await base().ilike("metadata->original->>ref", escapeLike(value))
+        : await base().eq("metadata->original->>ref", value);
+      if (error) fail("lookup", error);
+      found.push(...(((data as DedupItem[] | null) ?? [])));
+    }
+  }
   const early = findDuplicateIn(found, c, k);
   if (early) return early;
 
@@ -431,6 +515,9 @@ export async function findDuplicate(
   }
   return null;
 }
+
+/** ILIKE pattern that matches `s` literally (no `%`/`_` wildcards). */
+const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
 const safeNormalize = (url: string | null | undefined): string | null => {
   if (!url) return null;

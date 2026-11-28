@@ -73,6 +73,17 @@ export interface AssetMetadata {
   location?: string;
   status?: string;
   monthly_value?: number;
+  /** Possessions plugin: when and where it was bought, warranty, serial number, manual. */
+  purchase_date?: string;
+  merchant?: string;
+  warranty_until?: string;
+  serial_number?: string;
+  /** Link or source-relative reference (vault:..., https://...) to the manual. */
+  manual?: string;
+  /** Receipts (knowledge_items.id) of the purchase. */
+  receipt_ids?: string[];
+  /** References to records in outside tools (e.g. a contract in a finance tool); read only here. */
+  external_refs?: string[];
 }
 
 export interface GoalMetadata {
@@ -117,6 +128,7 @@ export const SYSTEM_FOLDER_PATHS = [
   ...BASE_FOLDERS,
   ...Object.values(DOMAIN_OBJECT_FOLDERS),
   ...NEW_TYPED_TYPES.map((t) => TYPE_REGISTRY[t].folder),
+  TYPE_REGISTRY.folder_card.folder,
   "90_Digests",
 ] as const;
 
@@ -132,5 +144,30 @@ export const STORAGE_BUCKETS = {
 } as const;
 export type StorageBucket = (typeof STORAGE_BUCKETS)[keyof typeof STORAGE_BUCKETS];
 
+/** Bucket of an original by its type when its path does not name one (the split the ingest and the adapters use). */
+export function bucketForMime(mime: string | null | undefined): StorageBucket {
+  if (mime?.startsWith("audio/")) return STORAGE_BUCKETS.audio;
+  if (mime?.startsWith("image/")) return STORAGE_BUCKETS.media;
+  return STORAGE_BUCKETS.documents;
+}
+
+/** Bucket + key of an entry's original: the bucket the path names, else the one its mime type goes to. */
+export function originalStorageLocation(p: string | null | undefined, mime: string | null | undefined): { bucket: string; key: string } | null {
+  return p ? splitStoragePath(p, bucketForMime(mime)) : null;
+}
+
 /** Object keys must start with the owner's user id (enforced by storage RLS). */
 export const storagePath = (userId: string, ...parts: string[]) => [userId, ...parts].join("/");
+
+/** `knowledge_items.file_storage_path` -> bucket + object key (a first segment `kortex-*` names its bucket). */
+export function splitStoragePath(p: string, defaultBucket: string = STORAGE_BUCKETS.documents): { bucket: string; key: string } | null {
+  const clean = p.trim().replace(/^\/+/, "");
+  if (!clean) return null;
+  const slash = clean.indexOf("/");
+  const first = slash === -1 ? clean : clean.slice(0, slash);
+  if (first.startsWith("kortex-") && slash !== -1) {
+    const key = clean.slice(slash + 1);
+    return key ? { bucket: first, key } : null;
+  }
+  return { bucket: defaultBucket, key: clean };
+}
