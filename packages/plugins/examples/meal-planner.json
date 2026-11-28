@@ -1,0 +1,44 @@
+{
+  "format": "kortex-plugin/1",
+  "id": "meal-planner",
+  "name": { "en": "Meal planner", "de": "Essensplaner" },
+  "description": "Plans the week's meals from the recipes in your vault and adds a recipe template.",
+  "version": "1.0.0",
+  "author": "OpenKortex example",
+  "contributes": {
+    "skills": [
+      {
+        "id": "plan-week",
+        "label": { "en": "Plan meals", "de": "Essen planen" },
+        "help": { "en": "Plans seven dinners from your recipes, with a shopping list.", "de": "Plant sieben Abendessen aus Deinen Rezepten, mit Einkaufsliste." },
+        "prompt": { "en": "Plan my dinners for next week.", "de": "Plane meine Abendessen für die nächste Woche." },
+        "instructions": {
+          "en": "Skill meal planner: search the vault for recipes (type recipe and notes tagged #recipe), pick seven dinners that do not repeat a main ingredient two days in a row, and write a plan with one line per day and a shopping list grouped by aisle. Offer to save it as a note.",
+          "de": "Fähigkeit Essensplaner: Suche im Vault nach Rezepten (Typ recipe und Notizen mit #rezept), wähle sieben Abendessen, bei denen sich die Hauptzutat nicht an zwei Tagen hintereinander wiederholt, und schreibe einen Plan mit einer Zeile pro Tag und eine nach Gängen sortierte Einkaufsliste. Biete an, ihn als Notiz zu speichern."
+        }
+      }
+    ],
+    "templates": [
+      {
+        "id": "recipe",
+        "label": { "en": "Recipe", "de": "Rezept" },
+        "body": {
+          "en": "**Serves:** \n\n## Ingredients\n\n- \n\n## Steps\n\n1. \n",
+          "de": "**Portionen:** \n\n## Zutaten\n\n- \n\n## Zubereitung\n\n1. \n"
+        }
+      }
+    ],
+    "connectors": [
+      {
+        "id": "pantry",
+        "label": "Pantry",
+        "help": "A pantry app with an MCP server: the agent may look up what is at home.",
+        "url": "https://pantry.example.com/mcp",
+        "tools": [
+          { "name": "list_items", "description": "Lists what is in the pantry.", "risk": "read" },
+          { "name": "add_to_shopping_list", "description": "Adds an item to the shopping list." }
+        ]
+      }
+    ]
+  }
+}
