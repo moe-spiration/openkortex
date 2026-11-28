@@ -20,7 +20,8 @@ agent ──HTTP + OAuth 2.1───┘                                  └─
 `brain_search`, `brain_get_item`, `brain_save_item`, `brain_organize`, `brain_log_agent_memory` and
 `brain_manage_tasks`. The number is a deliberate rule: new abilities are added as **actions** of an existing
 tool (for example `turn_into_object` is an action of `brain_organize`), as filters, or as virtual items such
-as `agents.md`, never as a seventh tool. Arguments and results: [MCP tools](../reference/mcp-tools.md).
+as `agents.md`, never as a seventh tool. Arguments and results: [MCP tools](../reference/mcp-tools.md). What a
+token may call: [MCP scopes](mcp-scopes.md).
 
 ## Transports
 

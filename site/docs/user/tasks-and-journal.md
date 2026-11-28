@@ -9,7 +9,7 @@ description: The tasks board, reminders, the daily check-in, the journal with it
 
 The **Tasks** board collects action items from everywhere: pulled out of voice memos, meetings, mails and
 notes, created by the agent, written by you, or saved by an external agent over MCP. Drag cards between the
-columns. Each task can carry:
+columns; the lanes and your own columns are described in [Tasks board](tasks.md). Each task can carry:
 
 - a **project** or goal it belongs to (a link to that object),
 - a **timeframe**: today, this week, later, or a day,

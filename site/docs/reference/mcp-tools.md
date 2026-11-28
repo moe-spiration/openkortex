@@ -24,7 +24,16 @@ the filters. Returns id, title, snippet, folder, tags and metadata per hit.
 | `tags` | all of these tags; `ai` also matches `ai/mcp` |
 | `remind_due_by` | items whose reminder is due at or before this ISO 8601 time |
 | `unread` | the reading queue: clippings and documents not read, skipped or snoozed |
+| `source` | file memory: only files of this source, for example `onedrive` |
+| `year` | file memory: only files dated in this year |
+| `tier` | file memory: at least this index tier (1 name and date, 2 full text, 3 also OCR and a description) |
 | `limit` | 1 to 50, default 10 |
+
+While the [file memory](../user/file-memory.md) is on, the answer also carries `files`: matching files of the
+user's PC folders with their source reference (`ref`, for example `onedrive:Dokumente/Police.pdf`; the file
+stays there), name, kind, description, date, tier, a snippet and `entry_id` when the file already became an
+entry. Sensitive files are never listed. With only `source`, `year` or `tier` the tool lists files alone. The
+`read` scope sees every file; a `receipts`-only token only files evaluated as a receipt or a case.
 
 ## brain_get_item
 
@@ -32,8 +41,13 @@ One item in full: Markdown, metadata, tags, optionally its highlights.
 
 | Argument | Meaning |
 | --- | --- |
-| `id` | the item id, or `"agents.md"` for the agents guide |
+| `id` | the item id, `"agents.md"` for the agents guide, or a [view](#views) (`today.md`, `topics.md`, `twin.md`) |
 | `include_highlights` | also return highlights |
+
+When the item has an original file, the answer also carries `original`: its source reference (`ref`, for
+example `vault:60_Documents/2026-11-14 Invoice ACME Television.pdf`), the `source` and `path` inside it, the
+file `name`, `mime_type`, `size_bytes` and `in_folder` (whether the sync has confirmed it in the folder). See
+[Vault format](vault-format.md).
 
 ## brain_save_item
 
@@ -90,6 +104,19 @@ Records what an agent worked out in a session, as an `ai_chat` item in `40_AI_Me
 | `complete` | `task_id` |
 
 Creating a task whose title matches an open task returns that task instead of a copy.
+
+## Views
+
+Read-only overviews that `brain_get_item` builds on request. They are not stored entries: they cannot be saved,
+searched or changed. The agents guide lists the views the user's plugins allow.
+
+| Id | Shows | Needs |
+| --- | --- | --- |
+| `today.md` | what the Home page shows: due and overdue tasks, due reminders, the Inbox, entries filed in the last 24 hours; this week's twin hints only with `twin` | scope `read` |
+| `topics.md` | every [topic page](../user/topics.md) with its state line | scope `read`, plugin Topic pages on |
+| `twin.md` | the [digital twin](../user/twin.md) in short: statements with sources and confidence, the user's own notes, this week's hints | scopes `read` and `twin`, plugin Digital twin on |
+
+A view the token or the plugins do not allow answers like a missing item. "Today" and the week of the hints follow `KORTEX_TIMEZONE`, as in the web app.
 
 ## Resource
 
