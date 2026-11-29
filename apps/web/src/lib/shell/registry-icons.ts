@@ -1,4 +1,4 @@
-import { AudioLines, Bot, CalendarDays, CirclePlay, FileText, LayoutList, MessageSquareCode, Share2, ShoppingBag, type LucideIcon } from "lucide-react";
+import { AudioLines, Bot, CalendarDays, CirclePlay, FileText, FolderOpen, LayoutList, MessageSquareCode, Share2, ShoppingBag, type LucideIcon } from "lucide-react";
 import { pageIcon } from "@/lib/notes/page-icons";
 
 /*
@@ -16,6 +16,7 @@ const EXTRA: Record<string, LucideIcon> = {
   "shopping-bag": ShoppingBag,
   "message-square-code": MessageSquareCode,
   "layout-list": LayoutList,
+  "folder-open": FolderOpen,
 };
 
 /** The registry icon, or null for an unknown name. */

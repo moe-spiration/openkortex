@@ -22,6 +22,7 @@
     "@kortex/ai-core": "workspace:*",
     "@kortex/db": "workspace:*",
     "@kortex/i18n": "workspace:*",
+    "@kortex/plugins": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@supabase/supabase-js": "^2.118.0",
     "zod": "^4.6.7"

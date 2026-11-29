@@ -2,6 +2,7 @@ import { feature, msg, t } from "@/i18n";
 import { z } from "zod";
 import { badRequest, forbidden, json, notFound } from "../api-error";
 import { createNoteFor, updateNoteFor } from "../notes/service";
+import { DecisionInputSchema, createDecisionFor } from "../plugins/decisions";
 import { loadHomeData } from "../home/service";
 import { computeLife } from "../life/compute";
 import { localDate } from "../life/dates";
@@ -22,10 +23,11 @@ import {
   setStandingOrder,
   undoJob,
 } from "../agent/jobs";
-import { AGENT_SKILLS } from "../chat/agent";
+import { AgentSkillSchema } from "../chat/skills";
 import { GRIPLY_REF, matchGriplyArea, type GriplyArea } from "@/lib/griply";
-import { griplyIo } from "../griply/io";
+import { griplyIo, griplyOn } from "../griply/io";
 import { griplyOverview, griplyStatus, handOverToGriply } from "../griply/service";
+import { openOriginal } from "../originals/service";
 
 /*
  * Read-only endpoints for the mobile app (apps/mobile). The web app gets the same data through
@@ -58,6 +60,8 @@ const NoteCreate = z.object({
   content_md: z.string().max(500_000).optional(),
   folder_path: z.string().trim().min(1).max(300).optional(),
   tags: z.array(z.string().max(100)).max(30).optional(),
+  /** Decision journal: create a `decision` with this frame (title and content_md as context). */
+  decision: DecisionInputSchema.omit({ title: true, context: true }).optional(),
 });
 const NotePatch = z
   .object({ title: z.string().max(300).optional(), content_md: z.string().max(500_000).optional() })
@@ -72,7 +76,7 @@ const AgentOp = z.discriminatedUnion("op", [
     op: z.literal("start"),
     prompt: z.string().trim().min(3).max(4000),
     title: z.string().trim().min(1).max(200).optional(),
-    skill: z.enum(AGENT_SKILLS).optional(),
+    skill: AgentSkillSchema.optional(),
     autonomy: z.enum(["read", "ask", "self"]).optional(),
     origin: z.enum(["manual", "task", "presort"]).optional(),
     action_item_id: Id.optional(),
@@ -98,6 +102,13 @@ export function createMobileHandlers(getDeps: DepsProvider) {
       POST: route(getDeps, async ({ request, auth }) => {
         requireUser(auth);
         const body = parse(NoteCreate, await readJson(request));
+        if (body.decision) {
+          const made = await createDecisionFor(
+            { client: auth.client, userId: auth.userId },
+            { ...body.decision, title: body.title.trim() || t("Decision"), ...(body.content_md ? { context: body.content_md } : {}) },
+          );
+          return json({ ok: true, data: made }, { status: 201 });
+        }
         const note = await createNoteFor(
           { client: auth.client, userId: auth.userId },
           { title: body.title, contentMd: body.content_md, folderPath: body.folder_path, tags: body.tags },
@@ -185,6 +196,7 @@ export function createMobileHandlers(getDeps: DepsProvider) {
       GET: route(getDeps, async ({ request, auth }) => {
         if (!feature("griply")) throw notFound();
         requireUser(auth);
+        if (!(await griplyOn(auth))) throw notFound();
         const io = griplyIo();
         const status = await griplyStatus(io, auth.userId);
         const asked = new URL(request.url).searchParams.getAll("area").slice(0, 12);
@@ -200,6 +212,7 @@ export function createMobileHandlers(getDeps: DepsProvider) {
       POST: route(getDeps, async ({ request, auth }) => {
         if (!feature("griply")) throw notFound();
         requireUser(auth);
+        if (!(await griplyOn(auth))) throw notFound();
         const body = parse(GriplyOp, await readJson(request));
         const { data: task, error } = await auth.client
           .from("action_items")
@@ -214,6 +227,20 @@ export function createMobileHandlers(getDeps: DepsProvider) {
         const { error: saveError } = await auth.client.from("action_items").update(patch).eq("user_id", auth.userId).eq("id", body.id);
         if (saveError) throw new Error(saveError.message);
         return json({ ok: true, data: patch });
+      }),
+      OPTIONS: preflight(getDeps),
+    },
+    /**
+     * GET /api/mobile/original?id= — the entry's original from the display cache (signed URL), or
+     * { state: "requested" } when Storage pruned it and md-sync brings it back from the PC.
+     */
+    original: {
+      GET: route(getDeps, async ({ request, auth }) => {
+        requireUser(auth);
+        const id = new URL(request.url).searchParams.get("id") ?? "";
+        const ok = Id.safeParse(id);
+        if (!ok.success) throw badRequest(t("Invalid ID"));
+        return json({ ok: true, data: await openOriginal({ client: auth.client, userId: auth.userId }, ok.data, new Date()) });
       }),
       OPTIONS: preflight(getDeps),
     },

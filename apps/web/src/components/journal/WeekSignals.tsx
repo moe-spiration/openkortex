@@ -139,27 +139,30 @@ export function WeekSignals({ today, monday }: { today: string; monday: string }
         </ul>
       </Panel>
 
-      <Panel
-        icon="sparkles"
-        title={t("Recommendations")}
-        more={
-          <Link href="/insights" className="jr-sig-more">
-            Insights
-          </Link>
-        }
-        empty={recs.length ? null : insights.status === "loading" ? t("Loading…") : t("No recommendations yet.")}
-      >
-        <ul className="jr-sig-l">
-          {recs.map((r) => (
-            <li key={r.k}>
-              <button type="button" className="jr-sig-row jr-sig-rec" onClick={() => actRec(r)}>
-                <span className="jr-sig-rec-t">{r.title}</span>
-                <span className="jr-meta">{r.why}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Panel>
+      {/* While the digital twin is on it replaces the impulses (its hints are on Home). */}
+      {!(insights.status === "ready" && insights.data.impulses === "twin") && (
+        <Panel
+          icon="sparkles"
+          title={t("Recommendations")}
+          more={
+            <Link href="/insights" className="jr-sig-more">
+              Insights
+            </Link>
+          }
+          empty={recs.length ? null : insights.status === "loading" ? t("Loading…") : t("No recommendations yet.")}
+        >
+          <ul className="jr-sig-l">
+            {recs.map((r) => (
+              <li key={r.k}>
+                <button type="button" className="jr-sig-row jr-sig-rec" onClick={() => actRec(r)}>
+                  <span className="jr-sig-rec-t">{r.title}</span>
+                  <span className="jr-meta">{r.why}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       <Panel icon="cards" title={t("Learn and review")} empty={null}>
         {back.length > 0 && (

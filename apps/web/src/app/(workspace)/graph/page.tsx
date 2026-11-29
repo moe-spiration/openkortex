@@ -2,7 +2,7 @@ import { GraphView } from "@/components/graph/GraphView";
 import { benchGraph, loadGraph, mockGraph } from "@/lib/data/graph";
 import { dataSource } from "@/lib/supabase/config";
 import { getSession } from "@/lib/supabase/server";
-import { DEFAULT_GRAPH_QUERY, type GraphData } from "@/server/graph/types";
+import { DEFAULT_GRAPH_QUERY, type GraphData, type GraphQuery } from "@/server/graph/types";
 
 export const metadata = { title: "Knowledge Graph" };
 
@@ -13,16 +13,21 @@ const EMPTY: GraphData = {
   suggestion: null,
 };
 
-/* The graph is built on the server (links, tags, semantic neighbours, layout) and handed to the client view. */
-export default async function GraphPage({ searchParams }: { searchParams: Promise<{ bench?: string }> }) {
+/*
+ * The graph is built on the server (links, tags, semantic neighbours, layout) and handed to the client view.
+ * `?center=twin` opens it with the digital twin in the centre (Home's hints link here).
+ */
+export default async function GraphPage({ searchParams }: { searchParams: Promise<{ bench?: string; center?: string }> }) {
   let initial = EMPTY;
+  const params = await searchParams;
+  const query: GraphQuery = params.center === "twin" ? { ...DEFAULT_GRAPH_QUERY, center: "twin" } : DEFAULT_GRAPH_QUERY;
   // Mock mode only: `?bench=500` renders a synthetic vault of that size (performance check A-14).
-  const bench = Number((await searchParams).bench);
+  const bench = Number(params.bench);
   if (dataSource() === "mock" && bench > 0) initial = benchGraph(bench);
-  else if (dataSource() === "mock") initial = mockGraph(DEFAULT_GRAPH_QUERY);
+  else if (dataSource() === "mock") initial = mockGraph(query);
   else {
     const session = await getSession();
-    if (session) initial = await loadGraph(session.client, session.user.id, DEFAULT_GRAPH_QUERY);
+    if (session) initial = await loadGraph(session.client, session.user.id, query);
   }
-  return <GraphView initial={initial} />;
+  return <GraphView initial={initial} initialQuery={query} />;
 }

@@ -27,6 +27,7 @@ import { HOME_TOGGLES } from "./home-utils";
 import { Img } from "./Img";
 import { buildStack, loadStackState, presortPrompt } from "./stack";
 import { typeIcon } from "./Thumb";
+import { TwinHints } from "./TwinHints";
 
 /*
  * Heute in the Ruhe look (mockup "heute", gap report web-a §2): location bar "Heute" with "Vorsortieren" and "…"
@@ -205,6 +206,15 @@ export function HomeRuhe({
               ))}
             </Sec>
           )}
+
+          <TwinHints
+            openNote={openNote}
+            section={(label, aside, body) => (
+              <Sec label={label} aside={aside}>
+                {body}
+              </Sec>
+            )}
+          />
 
           {show("d") && (
             <Sec

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Page, PageTitle, ViewPlaceholder } from "@/components/shell/Page";
 import { FolderChips, type SubFolder } from "@/components/views/FolderChips";
 import { SpaceView } from "@/components/views/SpaceView";
+import { SensitiveFolderToggle } from "@/components/views/SensitiveToggle";
 import { noteEntry, objectEntry, sortNewest, type ViewEntry } from "@/components/views/entries";
 import type { MockObject } from "@/lib/mock/objects";
 import { VAULT_ROOT, pillClass, type VaultFolder } from "@/lib/workspace-data";
@@ -68,7 +69,12 @@ export function VaultRoute({ path, tag }: { path: string[]; tag?: string }) {
       entries={entries}
       filters={tag ? [{ label: tag, cls: pillClass(tag), clearHref: vaultHref(full) }] : []}
       resetHref={vaultHref(full)}
-      before={<FolderChips folders={folders} />}
+      before={
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <SensitiveFolderToggle path={full} />
+          <FolderChips folders={folders} />
+        </div>
+      }
       emptyArt="sync"
       emptyText={t("This folder is empty. Kortex files new entries in the right place automatically.")}
     />

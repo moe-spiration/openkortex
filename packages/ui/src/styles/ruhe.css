@@ -656,7 +656,9 @@
   .rzs-grp { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; padding: 18px 0; border-top: 1px solid var(--hair); }
   .rzs-k { color: var(--t1); font-size: var(--rz-fs-body); font-weight: var(--rz-w-regular); }
   .rzs-k small { display: block; margin-top: 2px; color: var(--t3); font-size: var(--rz-fs-meta); font-weight: var(--rz-w-regular); line-height: 1.45; }
-  .rzs-v { min-width: 0; display: grid; gap: 4px; justify-items: start; }
+  .rzs-v { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: start; }
+  /* The pack picker is a responsive grid: it must fill the value column, or justify-items:start shrinks it to one column. */
+  .rzs-v > .kx-packpick { justify-self: stretch; width: 100%; min-width: 0; max-width: 760px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .rzs-presets { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
   .rzs-preset {
     width: 96px; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: transparent; color: var(--t2); font: inherit;

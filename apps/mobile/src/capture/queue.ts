@@ -12,7 +12,7 @@ export type QueueJob =
   /** Voice memo not yet transcribed: the recording stays in the app's cache until it is sent. */
   | { kind: "voice"; title: string; uri: string }
   /** Photo or file from the device (multipart upload). */
-  | { kind: "file"; title: string; uri: string; name: string; mimeType: string; /** Optional note (photo mode, the user's words), stored as the item's first note. */ note?: string };
+  | { kind: "file"; title: string; uri: string; name: string; mimeType: string; /** Optional note (photo mode, the user's words), stored as the item's first note. */ note?: string; /** Purchase photo (possessions plugin): read as a receipt, then an asset is created with it. */ purchase?: boolean };
 
 export type Queued = QueueJob & { id: string; at: string; tries: number };
 

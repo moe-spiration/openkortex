@@ -25,6 +25,8 @@ export const MOCK_USER_SETTINGS: UserSettingsRow = {
   // another review day than a fresh live row (W6: the badge flickered "So" → "Fr").
   weekly_digest_day: 5,
   custom_taxonomy: [],
+  // Folder settings (filing template, display cache): empty = defaults (@kortex/db vault-options.ts).
+  vault_options: {},
   enabled_connectors: [
     "web",
     "youtube",
@@ -38,6 +40,7 @@ export const MOCK_USER_SETTINGS: UserSettingsRow = {
     "vision",
   ],
   subscription_tier: "founder",
+  task_columns: null,
   // ADR-06 task routing (preferred_*_model above are deprecated)
   ai_routing_config: { ...DEFAULT_AI_ROUTING },
   // Pinned on the first embedding (WP-A); null = nothing embedded yet.
@@ -63,6 +66,10 @@ export const MOCK_USER_SETTINGS: UserSettingsRow = {
   // Theme packs: cover/background pack and accent colour follow the user (migration 20261030060000).
   theme_pack: "calm",
   accent: "indigo",
+  // Plugin core (migration 20261128140000): only switched plugins are stored, the rest use the manifest defaults.
+  plugins: {},
+  // Declarative plugins (migration 20261129100000): read and written by their own actions, never by the settings form.
+  declarative_plugins: {},
   updated_at: "2026-10-22T09:18:00Z",
 };
 

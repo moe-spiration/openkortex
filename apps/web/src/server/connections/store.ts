@@ -1,14 +1,12 @@
 import type { Json, KortexClient } from "@kortex/db";
-import type { ConnectionRow, ConnectionStore, GriplySecrets } from "./service";
+import type { ConnectionRow, ConnectionSecrets, ConnectionStore } from "./remote-mcp";
 
 /*
- * kortex.external_connections for provider "griply". Needs the service role: the secrets column is
- * not readable by the signed-in user. Every query filters user_id.
+ * kortex.external_connections for one provider ("griply", ...). Needs the service role: the secrets
+ * column is not readable by the signed-in user. Every query filters user_id.
  */
 
-const PROVIDER = "griply";
-
-export function supabaseConnectionStore(service: () => KortexClient): ConnectionStore {
+export function supabaseConnectionStore(service: () => KortexClient, PROVIDER = "griply"): ConnectionStore {
   return {
     async read(userId) {
       const { data, error } = await service()
@@ -23,7 +21,7 @@ export function supabaseConnectionStore(service: () => KortexClient): Connection
         server_url: data.server_url,
         status: data.status === "connected" ? "connected" : "pending",
         access: data.access === "write" ? "write" : data.access === "read" ? "read" : null,
-        secrets: (data.secrets && typeof data.secrets === "object" && !Array.isArray(data.secrets) ? data.secrets : {}) as GriplySecrets,
+        secrets: (data.secrets && typeof data.secrets === "object" && !Array.isArray(data.secrets) ? data.secrets : {}) as ConnectionSecrets,
         connected_at: data.connected_at,
       } satisfies ConnectionRow;
     },

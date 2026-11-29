@@ -70,7 +70,6 @@
   "Coaching: {text}": "Coaching: {text}",
   "Comma-separated": "Komma-getrennt",
   "Commands": "Befehle",
-  "Concept": "Konzept",
   "Continue in the journal": "Im Tagebuch weiterschreiben",
   "Continue where you left off": "Weiter, wo Du warst",
   "Continued": "Fortgesetzt",
@@ -479,5 +478,19 @@
   "“{title}” archived": "„{title}“ archiviert",
   "“{title}” deleted": "„{title}“ gelöscht",
   "“{title}” does not exist yet": "„{title}“ gibt es noch nicht",
-  "Energy and top 3 in the check-in on Home: the same daily note": "Energie und Top 3 im Check-in auf Home: dieselbe Tagesnotiz"
+  "Energy and top 3 in the check-in on Home: the same daily note": "Energie und Top 3 im Check-in auf Home: dieselbe Tagesnotiz",
+  "Undo requested: the file goes back to the dropzone.": "Rückgängig angefragt: Die Datei geht zurück in die Dropzone.",
+  "File it in {folder}": "In {folder} ablegen",
+  "Filing requested.": "Ablage angefragt.",
+  "File here": "Hier ablegen",
+  "Filed": "Abgelegt",
+  "Copy of {title}, kept in Doppelt": "Kopie von {title}, liegt in Doppelt",
+  "Delete copy {name}": "Kopie {name} löschen",
+  "The copy goes to the trash of the folder.": "Die Kopie kommt in den Papierkorb des Ordners.",
+  "The original is on your PC. Kortex is fetching it, try again in a minute.": "Das Original liegt auf deinem PC. Kortex holt es, versuch es in einer Minute noch einmal.",
+  "No original stored for this entry.": "Zu diesem Eintrag ist kein Original gespeichert.",
+  "Original": "Original",
+  "Open original": "Original öffnen",
+  "File it next to the related files in {folder}": "Neben die ähnlichen Dateien in {folder} ablegen",
+  "Next to related files": "Zu den ähnlichen Dateien"
 }

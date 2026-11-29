@@ -286,14 +286,19 @@ export function inboxOf(rows: readonly ItemRow[], now: Date, threshold = DEFAULT
       review.push({ id: r.id, title: r.title || t("Untitled"), target: placementOf(r.metadata)?.folderPath || r.folder_path, tags: r.tags ?? [] });
       continue;
     }
-    const pending = r.status === "processing" || r.status === "error" || (r.status === "inbox" && !r.summary && daysAgo(r.created_at, now) <= 1);
+    const ingest = (r.metadata as { ingest?: { state?: unknown; error?: unknown; retried_at?: unknown } } | null)?.ingest;
+    const queued = r.status === "inbox" && (ingest?.state === "queued" || (!r.summary && daysAgo(r.created_at, now) <= 1));
+    const pending = r.status === "processing" || r.status === "error" || queued;
     if (pending) {
-      const ageSec = (now.getTime() - new Date(r.created_at).getTime()) / 1000;
+      // A retry restarts the estimate (the entry itself may be old).
+      const since = typeof ingest?.retried_at === "string" ? ingest.retried_at : r.created_at;
+      const ageSec = (now.getTime() - new Date(since).getTime()) / 1000;
+      const reason = r.status === "error" && typeof ingest?.error === "string" ? ingest.error.trim().slice(0, 140) : "";
       jobs.push({
         id: r.id,
         title: r.title || t("Untitled"),
         img: r.cover_image_url ? { uri: r.cover_image_url } : packCoverFor(r.type),
-        step: t(STEP[r.status] ?? STEP.processing!),
+        step: reason ? t("Error while processing: {error}", { error: reason }) : t(STEP[r.status] ?? STEP.processing!),
         pct: r.status === "error" ? 100 : Math.min(92, Math.round(10 + ageSec / 2)),
         failed: r.status === "error",
       });

@@ -7,6 +7,7 @@ import { readerFormatOf, splitStoragePath } from "@/components/reader/liveDoc";
 import type { ReaderFormat } from "@/components/reader/mockDoc";
 import { ensureBootstrapped, getSession } from "@/lib/supabase/server";
 import type { ActionResult } from "./actions";
+import { openOriginal } from "@/server/originals/service";
 
 /*
  * Server action of the split reader: a short-lived signed URL for an item's stored original
@@ -47,8 +48,15 @@ export async function getReaderFileUrl(itemId: string): Promise<ActionResult<Rea
     if (!format || !loc) return { ok: false, error: t("No PDF/EPUB stored") };
     // Originals live under <user_id>/ (storage RLS enforces it too).
     if (!loc.key.startsWith(`${user.id}/`)) return { ok: false, error: t("File does not belong to this account") };
-    const signed = await client.storage.from(loc.bucket).createSignedUrl(loc.key, SIGNED_URL_SECONDS);
-    if (signed.error || !signed.data?.signedUrl) throw new Error(signed.error?.message ?? t("Signed URL missing"));
+    // Display cache (vault_options): a pruned original is asked for from the PC instead of failing.
+    const cache = await client.from("original_cache").select("state").eq("user_id", user.id).eq("item_id", itemId).maybeSingle();
+    const pruned = !cache.error && (cache.data?.state === "pruned" || cache.data?.state === "requested");
+    const signed = pruned ? null : await client.storage.from(loc.bucket).createSignedUrl(loc.key, SIGNED_URL_SECONDS);
+    if (!signed || signed.error || !signed.data?.signedUrl) {
+      const link = await openOriginal({ client, userId: user.id }, itemId, new Date()).catch(() => null);
+      if (link?.state === "requested") return { ok: false, error: t("The original is on your PC. Kortex is fetching it, try again in a minute.") };
+      throw new Error(signed?.error?.message ?? t("Signed URL missing"));
+    }
     return {
       ok: true,
       data: { url: signed.data.signedUrl, format, expiresAt: new Date(Date.now() + SIGNED_URL_SECONDS * 1000).toISOString() },

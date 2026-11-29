@@ -4,6 +4,7 @@ import {
   createDbBriefingCache,
   fallbackSummary,
   getBriefing,
+  loadBriefingInputs,
   parseBriefingAnswer,
   rankTasks,
   shownTasks,
@@ -18,6 +19,7 @@ import {
   toBackIn,
   type HomeClock,
 } from "../home/service";
+import { clearSensitiveCache } from "../sensitive";
 import { FakeSupabase } from "./fake-supabase";
 import { mockModel, mockRouter, OTHER_USER, USER_ID } from "./helpers";
 
@@ -252,6 +254,39 @@ describe("getBriefing", () => {
       noteId: null,
     });
     expect(models).not.toHaveBeenCalled();
+  });
+
+  it("off (Briefing plugin): no sentence and no model call, the tasks still show", async () => {
+    const db = new FakeSupabase({ action_items: [task({ id: "t1", title: "Spec ergänzen" })] });
+    const models = vi.fn(async () => mockRouter());
+    const b = await getBriefing(ctxOf(db), clock, { cache: createBriefingCache(), models, enabled: false });
+    expect(b).toMatchObject({ kind: "off", summary: "", openTaskCount: 1 });
+    expect(b.tasks.map((t) => t.id)).toEqual(["t1"]);
+    expect(models).not.toHaveBeenCalled();
+  });
+
+  it("a used-up budget share of the Briefing plugin gives the fallback sentence without a model call", async () => {
+    const db = new FakeSupabase({ action_items: [task({ id: "t1", title: "Spec ergänzen" })] });
+    const models = vi.fn(async () => mockRouter());
+    const b = await getBriefing(ctxOf(db), clock, { cache: createBriefingCache(), models, budgetExceeded: async () => true });
+    expect(b.kind).toBe("fallback");
+    expect(models).not.toHaveBeenCalled();
+  });
+
+  it("sensitive folders and tags never reach the briefing's inputs", async () => {
+    clearSensitiveCache();
+    const db = new FakeSupabase({
+      knowledge_items: [
+        item({ id: "a", title: "Arztbrief", folder_path: "10_Notes/Gesundheit", updated_at: "2026-10-23T06:00:00Z" }),
+        item({ id: "b", title: "Kontoauszug", tags: ["finanzen"], updated_at: "2026-10-23T06:00:00Z" }),
+        item({ id: "c", title: "Lesenotiz", updated_at: "2026-10-23T06:00:00Z" }),
+      ],
+      folders: [{ user_id: USER_ID, folder_path: "10_Notes/Gesundheit", is_sensitive: true }],
+      tags: [{ user_id: USER_ID, name: "finanzen", is_sensitive: true }],
+    });
+    const inputs = await loadBriefingInputs(ctxOf(db), clock);
+    expect(inputs.recent.map((r) => r.title)).toEqual(["Lesenotiz"]);
+    clearSensitiveCache();
   });
 
   it("generates once per day, keeps the model's task order and reloads tasks fresh", async () => {

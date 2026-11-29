@@ -11,6 +11,9 @@ import { ensureBootstrapped, getSession } from "@/lib/supabase/server";
 import { modelSettingsFor } from "../chat/handler";
 import { getServerDeps } from "../deps";
 import { getUserSettings } from "../repo";
+import { budgetShare } from "@kortex/plugins";
+import { pluginBudgetExceeded } from "../limits/usage";
+import { pluginsFor } from "../plugins/state";
 import { createDbBriefingCache, getBriefing, type BriefingCache } from "./briefing";
 import {
   loadHomeData,
@@ -127,14 +130,17 @@ export async function getHomeBriefing(input: {
   timeZone?: string;
   cached?: BriefingSummary | null;
 }): Promise<ActionResult<HomeBriefing>> {
-  return run("getHomeBriefing", async (ctx) =>
-    getBriefing(ctx, clockOf(input), {
+  return run("getHomeBriefing", async (ctx) => {
+    const briefing = (await pluginsFor(ctx, new Date())).get("briefing");
+    return getBriefing(ctx, clockOf(input), {
       cache: briefingCache,
+      enabled: !!briefing?.enabled,
+      budgetExceeded: () => (briefing ? pluginBudgetExceeded(getServerDeps(), ctx.userId, "briefing", budgetShare(briefing)).catch(() => false) : Promise.resolve(false)),
       models: async () => (await userModels(ctx)).models,
       clientCopy: input.cached ?? null,
       log: logError,
-    }),
-  );
+    });
+  });
 }
 
 /** Smart Mixes only (Spaces renders them without the rest of Home). */

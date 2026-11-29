@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SYSTEM_FOLDER_PATHS } from "@kortex/db";
+import { NO_SENSITIVE, SYSTEM_FOLDER_PATHS, type SensitiveSets } from "@kortex/db";
 import { slugify } from "../paths";
 import type {
   FolderWrite,
@@ -31,6 +31,7 @@ import {
 } from "@kortex/db";
 import type { EnrichmentStore, ItemEnrichmentPatch } from "./enrichment-store";
 import { candidateFromWrite, type DuplicateMatch, type RemoteStore } from "./store";
+import type { ItemPatch, OriginalRow, OriginalsRemote } from "./originals-store";
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -39,8 +40,26 @@ const clone = <T>(v: T): T => structuredClone(v);
  * relies on: column defaults, `updated_at` trigger, unique `(user_id, folder_path)`,
  * folder delete cascade, and an async Realtime-like change feed.
  */
-export class InMemoryRemoteStore implements RemoteStore, EnrichmentStore {
+export class InMemoryRemoteStore implements RemoteStore, EnrichmentStore, OriginalsRemote {
   readonly items = new Map<string, SyncItem>();
+  /** Supabase Storage (kortex-documents): object key -> bytes. */
+  readonly storage = new Map<string, Uint8Array>();
+  /** kortex.original_cache; null simulates a database without that table (migration not applied). */
+  originalCache: Map<
+    string,
+    {
+      state: string;
+      size_bytes: number | null;
+      requested_at: string | null;
+      uploaded_at: string | null;
+      opened_at?: string | null;
+      storage_hash?: string | null;
+      verified_at?: string | null;
+      verified_hash?: string | null;
+    }
+  > | null = new Map();
+  /** Mime type each downloadOriginal call was made with (tests check the bucket choice). */
+  readonly downloads: { path: string; mimeType: string | null }[] = [];
   readonly folders = new Map<string, SyncFolder>();
   /** item_chunks by item id. */
   readonly chunks = new Map<string, ItemChunkInsert[]>();
@@ -48,6 +67,8 @@ export class InMemoryRemoteStore implements RemoteStore, EnrichmentStore {
   /** kortex.tags: name -> usage_count. */
   readonly tags = new Map<string, number>();
   userSettings: UserSettings | null = null;
+  /** Sensitive folders and tags (tests set them; an Error makes the lookup fail). */
+  sensitive: SensitiveSets | Error = NO_SENSITIVE;
   /** Call counters for assertions (e.g. "no echo loop" = no extra upserts). */
   readonly calls = {
     upsertItem: 0,
@@ -328,6 +349,17 @@ export class InMemoryRemoteStore implements RemoteStore, EnrichmentStore {
     return this.userSettings ? clone(this.userSettings) : null;
   }
 
+  async setDeclarativePlugins(store: unknown): Promise<boolean> {
+    if (!this.userSettings || (this.userSettings as { declarative_plugins?: unknown }).declarative_plugins === undefined) return false;
+    this.userSettings = { ...this.userSettings, declarative_plugins: clone(store) as UserSettings["declarative_plugins"] };
+    return true;
+  }
+
+  async sensitiveSets(): Promise<SensitiveSets> {
+    if (this.sensitive instanceof Error) throw this.sensitive;
+    return this.sensitive;
+  }
+
   async loadIngestContext(settings: UserSettings | null): Promise<IngestContext> {
     const items = [...this.items.values()];
     const folders = [...this.folders.values()].map(({ id, folder_path }) => ({ id, folder_path }));
@@ -395,6 +427,79 @@ export class InMemoryRemoteStore implements RemoteStore, EnrichmentStore {
   async bumpTags(names: readonly string[]): Promise<void> {
     for (const name of new Set(names.map((n) => n.trim()).filter(Boolean))) {
       this.tags.set(name, (this.tags.get(name) ?? 0) + 1);
+    }
+  }
+
+  // --- OriginalsRemote ------------------------------------------------------------------
+
+  private originalRow(item: SyncItem): OriginalRow {
+    return {
+      id: item.id,
+      type: item.type,
+      title: item.title,
+      slug: item.slug,
+      folder_id: item.folder_id,
+      folder_path: item.folder_path,
+      content_md: item.content_md,
+      metadata: clone(item.metadata),
+      status: item.status,
+      created_at: item.created_at,
+      is_manual_placement: item.is_manual_placement,
+      file_storage_path: item.file_storage_path ?? null,
+      file_mime_type: item.file_mime_type ?? null,
+      file_size_bytes: item.file_size_bytes ?? null,
+    };
+  }
+
+  async listOriginalRows(): Promise<OriginalRow[]> {
+    return [...this.items.values()]
+      .filter((i) => {
+        const m = (i.metadata ?? {}) as Record<string, unknown>;
+        return !!i.file_storage_path || m.original != null || m.duplicates != null;
+      })
+      .map((i) => ({ ...this.originalRow(i), content_md: null }));
+  }
+
+  async getOriginalRow(id: string): Promise<OriginalRow | null> {
+    const item = this.items.get(id);
+    return item ? this.originalRow(item) : null;
+  }
+
+  async patchItem(id: string, patch: ItemPatch): Promise<void> {
+    const item = this.items.get(id);
+    if (!item) return;
+    Object.assign(item, clone(patch), { updated_at: this.nextTimestamp() });
+    this.emit({ table: "knowledge_items", op: "upsert", id });
+  }
+
+  async downloadOriginal(path: string, mimeType: string | null): Promise<Uint8Array | null> {
+    this.downloads.push({ path, mimeType });
+    const bytes = this.storage.get(path);
+    return bytes ? new Uint8Array(bytes) : null;
+  }
+
+  async uploadOriginal(path: string, bytes: Uint8Array): Promise<void> {
+    this.storage.set(path, new Uint8Array(bytes));
+  }
+
+  async listOriginalRequests(): Promise<string[]> {
+    if (!this.originalCache) return [];
+    return [...this.originalCache.entries()].filter(([, r]) => r.state === "requested").map(([id]) => id);
+  }
+
+  async markOriginalCached(itemId: string, sizeBytes: number, storageHash: string): Promise<void> {
+    if (!this.originalCache) return;
+    const now = this.clock().toISOString();
+    const prev = this.originalCache.get(itemId);
+    this.originalCache.set(itemId, { ...prev, state: "cached", size_bytes: sizeBytes, requested_at: null, uploaded_at: now, opened_at: now, storage_hash: storageHash });
+  }
+
+  async markOriginalsVerified(rows: readonly { itemId: string; hash: string }[]): Promise<void> {
+    if (!this.originalCache) return;
+    const now = this.clock().toISOString();
+    for (const r of rows) {
+      const prev = this.originalCache.get(r.itemId) ?? { state: "cached", size_bytes: null, requested_at: null, uploaded_at: null };
+      this.originalCache.set(r.itemId, { ...prev, verified_at: now, verified_hash: r.hash });
     }
   }
 

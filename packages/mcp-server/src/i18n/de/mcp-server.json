@@ -40,5 +40,11 @@
   "Allow": "Zulassen",
   "Sign in with your Kortex account. The password is only passed on to the sign-in and is not stored.": "Anmeldung mit deinem Kortex-Konto. Das Passwort wird nur an die Anmeldung weitergereicht und nicht gespeichert.",
   "That did not work": "Das hat nicht geklappt",
-  "connector {connector} is switched off (Settings > Connectors)": "connector {connector} is switched off (Einstellungen > Connectors)"
+  "connector {connector} is switched off (Settings > Connectors)": "connector {connector} is switched off (Einstellungen > Konnektoren)",
+  "Search and read receipts and cases only": "Nur Belege und Vorgänge suchen und lesen",
+  "Save receipts and cases": "Belege und Vorgänge speichern",
+  "Write its own sections in your notes": "Eigene Abschnitte in deinen Notizen schreiben",
+  "Also allow your digital twin (profile pages about you)": "Auch deinen digitalen Zwilling erlauben (Profilseiten über dich)",
+  "No access was allowed.": "Es wurde kein Zugriff erlaubt.",
+  "the entry is in a sensitive folder or has a sensitive tag; it is saved without AI enrichment": "der Eintrag liegt in einem sensiblen Ordner oder hat einen sensiblen Tag; er ist ohne KI-Anreicherung gespeichert"
 }

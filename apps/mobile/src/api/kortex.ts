@@ -14,12 +14,15 @@ import { applyWatchPatch, parseWatch, type WatchPatch } from "@kortex/db/radar";
 import { validateTypeMetadata } from "@kortex/db/type-registry";
 import { mergeMeta } from "../data/meta";
 import type { StatusResult } from "../data/status";
+import { parsePluginsState, type PluginsState } from "@kortex/plugins";
 import { SETTINGS_COLUMNS, type InboundMail, type MobileSettings } from "../data/settings";
 import { mergeDailyMarkdown } from "../data/dailyMerge";
 import { DAILY_FOLDER, toDailyMarkdown, type DailyCheckin } from "../data/daily";
 import type { DueItem } from "../notify/plan";
 import { ITEM_COLUMNS, TASK_COLUMNS, type ItemRow, type LiveHome, type TaskRow, type LiveBackIn, type LiveLife } from "../data/live";
 import { wikiLikePattern } from "../lib/links";
+import type { OriginalLink } from "../lib/original";
+import { filesOf, type FileHit } from "../lib/fileHits";
 import { LIFE_PAGE_FOLDER } from "../lib/lifePage";
 import type { AgentAction, AgentResult, AgentUndo, Autonomy, Skill } from "../lib/agent";
 
@@ -221,8 +224,15 @@ export async function loadRemindersUntil(untilIso: string): Promise<DueItem[]> {
 }
 
 /** Note editor: same server logic as the web editor (slug, folder, checklist → tasks). */
-export const createNote = (title: string, contentMd: string, folderPath?: string, tags?: string[]) =>
-  sendJson<{ id: string; path: string }>("POST", "/api/mobile/notes", { title, content_md: contentMd, ...(folderPath ? { folder_path: folderPath } : {}), ...(tags?.length ? { tags } : {}) });
+export const createNote = (title: string, contentMd: string, folderPath?: string, tags?: string[], decision?: Record<string, unknown>) =>
+  sendJson<{ id: string; path: string }>("POST", "/api/mobile/notes", {
+    title,
+    content_md: contentMd,
+    ...(folderPath ? { folder_path: folderPath } : {}),
+    ...(tags?.length ? { tags } : {}),
+    // Decision journal: the server creates a `decision` with its follow-ups after 3 and 6 months.
+    ...(decision ? { decision } : {}),
+  });
 
 /** The notes of the Life Areas folder (area pages and their subpages), for finding an area's page. */
 export async function loadLifePages(): Promise<ItemRow[]> {
@@ -301,6 +311,26 @@ export async function loadWidgetItems(source: "recent" | "favorites" | "inbox", 
 
 export const loadHome = () => getJson<{ backIn: LiveBackIn[] } & Partial<LiveHome>>(`/api/mobile/home?tz=${encodeURIComponent(tz())}`);
 export const loadLife = () => getJson<LiveLife>(`/api/mobile/life?tz=${encodeURIComponent(tz())}`);
+/** The entry's original from the display cache (signed URL), or "requested" when md-sync brings it from the PC. */
+export const loadOriginal = (id: string) => getJson<OriginalLink>(`/api/mobile/original?id=${encodeURIComponent(id)}`);
+
+/** File memory hits for a query (GET /api/search `files`); [] while the plugin is off. */
+export async function searchFiles(q: string, signal?: AbortSignal): Promise<FileHit[]> {
+  const res = await fetch(`${kortexUrl()}/api/search?limit=8&q=${encodeURIComponent(q)}`, { headers: { ...(await authHeaders()) }, signal });
+  if (!res.ok) throw new Error(await failureOf(res));
+  return filesOf(await res.json());
+}
+
+/** Makes a source file an entry (POST /api/files promote) and returns the entry's id. */
+export async function promoteFile(fileId: string): Promise<string> {
+  const res = await fetch(`${kortexUrl()}/api/files`, {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ op: "promote", file_id: fileId, reason: "opened" }),
+  });
+  if (!res.ok) throw new Error(await failureOf(res));
+  return ((await res.json()) as { item_id: string }).item_id;
+}
 
 async function uid(): Promise<string> {
   const { data } = await supabase().auth.getSession();
@@ -321,6 +351,34 @@ export async function loadTasks(): Promise<TaskRow[]> {
     .limit(100);
   if (error) throw new Error(error.message);
   return (data ?? []) as unknown as TaskRow[];
+}
+
+/** A database without a newer column (Postgres 42703, PostgREST PGRST204). */
+const missingColumn = (e: { code?: string } | null) => e?.code === "42703" || e?.code === "PGRST204";
+
+/**
+ * The board's own columns (user_settings.task_columns) and the column of each task (action_items.column_id),
+ * read apart from the task list so a database without migration 20261128400100 never breaks it: then the
+ * columns are the defaults and every task is placed by state and due date (supported false).
+ */
+export async function loadTaskBoard(): Promise<{ columns: unknown; placed: Record<string, string>; supported: boolean }> {
+  const user = await uid();
+  const s = await supabase().from("user_settings").select("task_columns").eq("user_id", user).maybeSingle();
+  if (s.error && !missingColumn(s.error)) throw new Error(s.error.message);
+  if (s.error) return { columns: null, placed: {}, supported: false };
+  const r = await supabase().from("action_items").select("id,column_id").eq("user_id", user).not("column_id", "is", null).limit(1000);
+  if (r.error && !missingColumn(r.error)) throw new Error(r.error.message);
+  const placed: Record<string, string> = {};
+  for (const row of (r.data ?? []) as { id: string; column_id: string | null }[]) if (row.column_id) placed[row.id] = row.column_id;
+  return { columns: (s.data as { task_columns?: unknown } | null)?.task_columns ?? null, placed, supported: !r.error };
+}
+
+/** Stores the column of a task; false on a database without the column (state and date still changed). */
+export async function setTaskColumn(id: string, columnId: string | null): Promise<boolean> {
+  const { error } = await supabase().from("action_items").update({ column_id: columnId }).eq("id", id).eq("user_id", await uid());
+  if (error && missingColumn(error)) return false;
+  if (error) throw new Error(error.message);
+  return true;
 }
 
 export async function setTaskDone(id: string, done: boolean): Promise<void> {
@@ -618,6 +676,21 @@ export async function patchSettings(patch: Partial<Pick<MobileSettings, "auto_ta
   if (error) throw new Error(error.message);
 }
 
+/**
+ * user_settings.plugins (migration 20261128140000), read on its own so the settings screen keeps
+ * working against an older database: null there (the plugin rows are then not shown).
+ */
+export async function loadPluginsState(): Promise<PluginsState | null> {
+  const { data, error } = await supabase().from("user_settings").select("plugins").eq("user_id", await uid()).maybeSingle();
+  if (error) return null;
+  return parsePluginsState((data as { plugins?: unknown } | null)?.plugins);
+}
+
+export async function patchPlugins(state: PluginsState): Promise<void> {
+  const { error } = await supabase().from("user_settings").update({ plugins: state as never }).eq("user_id", await uid());
+  if (error) throw new Error(error.message);
+}
+
 /** Mail an Kortex address (read-only here; created and rotated in the web settings). */
 export const loadInboundMail = () => getJson<InboundMail>("/api/ingest/mail");
 
@@ -655,6 +728,16 @@ export async function transcribe(uri: string, mimeType = "audio/mp4"): Promise<s
   if (!res.ok) throw new Error(await failureOf(res));
   const body = (await res.json()) as { text: string };
   return body.text;
+}
+
+/** "Retry processing" (POST /api/ingest/retry): a failed entry goes through the server pipeline again. */
+export async function retryProcessing(itemId: string): Promise<void> {
+  const res = await fetch(`${kortexUrl()}/api/ingest/retry`, {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ item_id: itemId }),
+  });
+  if (!res.ok) throw new Error(await failureOf(res));
 }
 
 /** Copilot status action (POST /api/chat/action): preview with save false, store with save true + item_id. */

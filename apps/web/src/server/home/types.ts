@@ -94,8 +94,9 @@ export interface HomeBriefingTask {
  * - `ai`: generated today by the summarize route
  * - `template`: nothing to brief yet (no model call)
  * - `fallback`: the model call failed; a plain sentence from the counts
+ * - `off`: the Briefing plugin is off (no sentence, no model call; the tasks still show)
  */
-export type BriefingKind = "ai" | "template" | "fallback";
+export type BriefingKind = "ai" | "template" | "fallback" | "off";
 
 /** The per-day cached part of the briefing (the client keeps a copy in localStorage). */
 export interface BriefingSummary {

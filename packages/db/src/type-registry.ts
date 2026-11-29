@@ -10,10 +10,11 @@
 //   Objekte (person, project, ...) 70_Objects/<Plural>
 //   movie 30_Clippings/Movies | product 30_Clippings/Products | place 30_Clippings/Places
 //   inspiration 30_Clippings/Inspiration | session 30_Clippings/Sessions
-//   book 60_Documents/Books | receipt 60_Documents/Receipts
-//   prompt 40_AI_Memories/Prompts | snippet 40_AI_Memories/Snippets
-// Die DB-Seite (kortex._bootstrap_user) legt dieselben Ordner an; die Migration muss mit dieser
-// Tabelle übereinstimmen (Test: type-registry.test.ts liest die Migration).
+//   book 60_Documents/Books | receipt 60_Documents/Receipts | decision 10_Notes/Decisions
+//   prompt 40_AI_Memories/Prompts | snippet 40_AI_Memories/Snippets | case 60_Documents/Cases
+//   folder_card 60_Documents/Files (File memory: 60_Documents/Files/<source>/<path>.md)
+// Die DB-Seite (kortex._bootstrap_user) legt dieselben Ordner an; die jüngste Migration, die sie
+// definiert, muss mit dieser Tabelle übereinstimmen (Test: type-registry.test.ts liest die Migrationen).
 //
 // `metadata.status` ist der gemeinsame Lifecycle-Schlüssel (nicht zu verwechseln mit der
 // Spalte `status` = Pipeline-Zustand inbox/processed/...). `metadata.feedback` (Freitext) und
@@ -83,6 +84,22 @@ const objectSchemas = {
     category: str.optional(),
     maturity: str.optional(),
     related_tools: strList.optional(),
+    // Topic pages (plugin "topics"): which entries belong to the topic. Written by Kortex, not a property
+    // the user edits; the topic page itself stays Markdown.
+    topic: z
+      .strictObject({
+        /** Entries folded into the topic page. */
+        items: z.array(z.uuid()).max(500).optional(),
+        /** New entries waiting for the next update (at most one per day). */
+        pending: z.array(z.uuid()).max(100).optional(),
+        /** "Doesn't belong": never assigned again; each one also raises the bar for new assignments. */
+        excluded: z.array(z.uuid()).max(500).optional(),
+        /** Day of the last update of the managed sections. */
+        updated_on: isoDate.optional(),
+        /** Day an update was last queued. */
+        queued_on: isoDate.optional(),
+      })
+      .optional(),
   }),
   tool: z.strictObject({
     tool_category: str.optional(),
@@ -95,6 +112,14 @@ const objectSchemas = {
     location: str.optional(),
     status: str.optional(),
     monthly_value: z.number().finite().optional(),
+    // Possessions plugin (plan 2026-11-25, section 5). No value tracking beyond the old monthly_value.
+    purchase_date: isoDate.optional(),
+    merchant: str.optional(),
+    warranty_until: isoDate.optional(),
+    serial_number: str.optional(),
+    manual: str.optional(),
+    receipt_ids: z.array(z.uuid()).max(20).optional(),
+    external_refs: strList.optional(),
   }),
   goal: z.strictObject({
     goal_timeframe: str.optional(),
@@ -117,9 +142,12 @@ const objectSchemas = {
 export const MOVIE_STATUSES = ["to_watch", "watched"] as const;
 export const BOOK_STATUSES = ["want_to_read", "reading", "read"] as const;
 export const PRODUCT_STATUSES = ["wishlist", "owned"] as const;
+/** Cases plugin: open, waiting for the other side, done. */
+export const CASE_STATUSES = ["open", "waiting", "closed"] as const;
 export type MovieStatus = (typeof MOVIE_STATUSES)[number];
 export type BookStatus = (typeof BOOK_STATUSES)[number];
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
+export type CaseStatus = (typeof CASE_STATUSES)[number];
 
 // --- Metadata-Schemas der neuen Typen -------------------------------------------------------
 
@@ -187,12 +215,36 @@ const typedSchemas = {
     issuer: str.optional(),
     category: str.optional(),
     tax: z.number().finite().optional(),
+    /** Possessions plugin: the asset this receipt belongs to. */
+    asset_id: z.uuid().optional(),
+    ...common,
+  }),
+  // Cases plugin: a matter with a counterparty (claim, dispute, application). The deadline is a fact of the
+  // case; a task for it is only ever a proposal. Amounts are not kept here, only references.
+  case: z.strictObject({
+    status: z.enum(CASE_STATUSES).optional(),
+    deadline: isoDate.optional(),
+    counterparty: str.optional(),
+    reference_number: str.optional(),
+    external_refs: strList.optional(),
     ...common,
   }),
   prompt: z.strictObject({
     /** Namen der `{{variablen}}` im Prompt-Text. */
     variables: strList.optional(),
     use_case: longStr.optional(),
+    ...common,
+  }),
+  // Decision journal (plugin "decisions"): the frame of the decision; the review is a Markdown section.
+  decision: z.strictObject({
+    options: strList.optional(),
+    assumptions: strList.optional(),
+    expectation: longStr.optional(),
+    /** How sure the user was, 0..100. */
+    confidence: z.number().int().min(0).max(100).optional(),
+    decided_at: isoDate.optional(),
+    /** Follow-up days ("How did it turn out?"), by default 3 and 6 months after the decision. */
+    review_dates: z.array(isoDate).max(12).optional(),
     ...common,
   }),
   session: z.strictObject({
@@ -253,7 +305,7 @@ export const TYPE_REGISTRY = {
   person: labelled(() => t("Person"), { icon: "user", folder: "70_Objects/People", inferFromFolder: true, metadata: objectSchemas.person }),
   project: labelled(() => t("Project"), { icon: "folder-kanban", folder: "70_Objects/Projects", inferFromFolder: true, metadata: objectSchemas.project }),
   organization: labelled(() => t("Organization"), { icon: "building-2", folder: "70_Objects/Organizations", inferFromFolder: true, metadata: objectSchemas.organization }),
-  concept: labelled(() => t("Concept"), { icon: "lightbulb", folder: "70_Objects/Concepts", inferFromFolder: true, metadata: objectSchemas.concept }),
+  concept: labelled(() => t("Topic"), { icon: "lightbulb", folder: "70_Objects/Concepts", inferFromFolder: true, metadata: objectSchemas.concept }),
   tool: labelled(() => t("Tool"), { icon: "wrench", folder: "70_Objects/Tools", inferFromFolder: true, metadata: objectSchemas.tool }),
   asset: labelled(() => t("Asset"), { icon: "gem", folder: "70_Objects/Assets", inferFromFolder: true, metadata: objectSchemas.asset }),
   goal: labelled(() => t("Goal"), { icon: "target", folder: "70_Objects/Goals", inferFromFolder: true, metadata: objectSchemas.goal }),
@@ -267,6 +319,10 @@ export const TYPE_REGISTRY = {
   receipt: labelled(() => t("Receipt"), { icon: "receipt", folder: "60_Documents/Receipts", inferFromFolder: true, metadata: typedSchemas.receipt }),
   prompt: labelled(() => t("Prompt"), { icon: "message-square-code", folder: "40_AI_Memories/Prompts", inferFromFolder: true, metadata: typedSchemas.prompt }),
   session: labelled(() => t("Tab session"), { icon: "layout-list", folder: "30_Clippings/Sessions", inferFromFolder: true, metadata: typedSchemas.session }),
+  case: labelled(() => t("Case"), { icon: "briefcase", folder: "60_Documents/Cases", inferFromFolder: true, metadata: typedSchemas.case, statuses: CASE_STATUSES }),
+  // File memory (plugin file-memory): one card per source folder with tier-2 files, written by md-sync.
+  folder_card: free(() => t("Folder card"), "folder-open", "60_Documents/Files", true),
+  decision: labelled(() => t("Decision"), { icon: "scale", folder: "10_Notes/Decisions", inferFromFolder: true, metadata: typedSchemas.decision }),
 } satisfies Record<string, TypeDefinition>;
 
 export type RegisteredType = keyof typeof TYPE_REGISTRY;
@@ -284,6 +340,8 @@ export const NEW_TYPED_TYPES = [
   "receipt",
   "prompt",
   "session",
+  "case",
+  "decision",
 ] as const satisfies readonly RegisteredType[];
 export type NewTypedType = (typeof NEW_TYPED_TYPES)[number];
 
@@ -349,6 +407,9 @@ export const STATUS_LABELS: Readonly<Record<string, string>> = lazyLabels({
   read: () => tx("status", "Read"),
   wishlist: () => t("Wishlist"),
   owned: () => t("Owned"),
+  open: () => tx("status", "Open"),
+  waiting: () => t("Waiting"),
+  closed: () => t("Closed"),
 });
 export const statusLabel = (status: string): string => STATUS_LABELS[status] ?? status;
 
@@ -415,6 +476,24 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = lazyLabels({
   goal_timeframe: () => t("Timeframe"),
   target_metric: () => t("Target metric"),
   progress_pct: () => t("Progress %"),
+  purchase_date: () => t("Purchase date"),
+  merchant: () => t("Merchant"),
+  warranty_until: () => t("Warranty until"),
+  serial_number: () => t("Serial number"),
+  manual: () => t("Manual"),
+  receipt_ids: () => t("Receipts"),
+  external_refs: () => t("References"),
+  asset_id: () => t("Asset"),
+  deadline: () => t("Deadline"),
+  counterparty: () => t("Counterparty"),
+  reference_number: () => t("Reference number"),
+  topic: () => t("Topic page"),
+  options: () => t("Options"),
+  assumptions: () => t("Assumptions"),
+  expectation: () => t("Expectation"),
+  confidence: () => t("Confidence %"),
+  decided_at: () => t("Decided on"),
+  review_dates: () => t("Review on"),
 });
 export const fieldLabel = (key: string): string => FIELD_LABELS[key] ?? key.replace(/_/g, " ");
 
@@ -513,6 +592,7 @@ export const TYPE_TAG_HINTS: Readonly<Partial<Record<RegisteredType, readonly st
   place: ["restaurant", "restaurants", "reise", "reisen", "travel", "sehenswürdigkeit"],
   receipt: ["beleg", "belege", "rechnung", "quittung", "receipt", "invoice"],
   snippet: ["snippet", "code-snippet", "codeschnipsel"],
+  case: ["vorgang", "vorgänge", "vorgaenge", "case", "cases"],
 };
 
 /**

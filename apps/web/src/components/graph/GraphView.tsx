@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { Box, Clock, Hash, ListFilter, Network, RotateCcw, Scan, Search, SlidersHorizontal, Sparkles, Square, ZoomIn, ZoomOut } from "lucide-react";
+import { Box, Clock, Hash, ListFilter, Network, RotateCcw, Scan, Search, SlidersHorizontal, Sparkles, Square, UserRoundSearch, ZoomIn, ZoomOut } from "lucide-react";
 import { TypeIcon } from "@/components/note/icons";
 import { useLook } from "@/components/theme/look";
 import { RuhePop } from "@/components/views/RuhePop";
-import { LocationBar } from "@/components/shell/Bars";
+import { BarButton, LocationBar } from "@/components/shell/Bars";
+import { usePluginEnabled } from "@/lib/settings/store";
 import { MenuItem } from "@/components/ui/primitives";
 import { ContextMenu, Kbd, TAG_DOMAINS, menuFor, type ActionId, type TagDomain } from "@kortex/ui";
 import { Ico } from "@/components/shell/icons";
@@ -112,10 +113,12 @@ const isTyping = (target: EventTarget | null) => {
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 };
 
-export function GraphView({ initial }: { initial: GraphData }) {
+export function GraphView({ initial, initialQuery }: { initial: GraphData; initialQuery?: GraphQuery }) {
   const { openNote, setSplit, showToast, setCmode, drawer } = useShell();
   const [data, setData] = useState(initial);
-  const [query, setQuery] = useState<GraphQuery>(DEFAULT_GRAPH_QUERY);
+  const [query, setQuery] = useState<GraphQuery>(initialQuery ?? DEFAULT_GRAPH_QUERY);
+  // The digital twin in the centre (opt-in plugin "twin"): its pages and the entries they cite.
+  const twinOn = usePluginEnabled("twin");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ser, setSer] = useState<Ser>("open");
@@ -283,7 +286,7 @@ export function GraphView({ initial }: { initial: GraphData }) {
   const filtered = activeFilters > 0 || query.sinceDays !== null;
   const reset = () => {
     setTypeKeys(new Set());
-    setQuery((x) => ({ ...DEFAULT_GRAPH_QUERY, semantic: x.semantic }));
+    setQuery((x) => ({ ...DEFAULT_GRAPH_QUERY, semantic: x.semantic, center: x.center }));
   };
   const resetChips = () => {
     setTypeKeys(new Set());
@@ -477,6 +480,17 @@ export function GraphView({ initial }: { initial: GraphData }) {
         actions={
           <>
             {!empty && <div className="gr-rz-search">{searchBox}</div>}
+            {(twinOn || query.center === "twin") && (
+              <BarButton
+                icon={<UserRoundSearch aria-hidden size={14} strokeWidth={1.75} />}
+                active={query.center === "twin"}
+                aria-pressed={query.center === "twin"}
+                title={t("Show the digital twin in the centre with its sources")}
+                onClick={() => setQuery((x) => ({ ...x, center: x.center === "twin" ? null : "twin" }))}
+              >
+                {t("Twin")}
+              </BarButton>
+            )}
             <RuhePop label={t("Types")} icon={<ListFilter aria-hidden size={14} strokeWidth={1.75} />} count={typeKeys.size}>
               {TYPE_CHIPS.map((g) => {
                 const on = groupShown(typeKeys, g.key);

@@ -22,7 +22,7 @@ const TYPE_LABEL: Record<ObjectTarget, string> = {
   person: msg("Person"),
   project: msg("Project"),
   organization: msg("Organization"),
-  concept: msg("Concept"),
+  concept: msg("Topic"),
   tool: msg("Tool"),
   asset: msg("Asset"),
   goal: msg("Goal"),

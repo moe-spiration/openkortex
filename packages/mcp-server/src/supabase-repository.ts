@@ -17,25 +17,41 @@ import {
   type KnowledgeItemType,
   type KortexClient,
   type Priority,
+  columnMissing,
+  isMissingColumn,
+  markColumnMissing,
+  matchSourceFiles,
 } from "@kortex/db";
+
+/** One line of a file passage, without the chunk header lines. */
+const fileSnippet = (text: string | null): string =>
+  (text ?? "")
+    .replace(/^(Dokument|Document|Typ|Type|Abschnitt|Section|Position|Location):.*$/gim, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 280);
 import type {
   BrainHighlight,
   BrainItem,
   BrainTask,
   EnrichableRepository,
   EnrichmentPatch,
+  FileHit,
+  FileSearchParams,
   ItemPatch,
+  ListFilter,
   NewChunk,
   NewItem,
   NewTask,
   OrganizerSnapshot,
+  SaveOptions,
   SaveResult,
   SearchHit,
   SearchParams,
   TaskFilter,
   TaskPatch,
 } from "./repository";
-import { candidateOf } from "./repository";
+import { candidateOf, DuplicateRefusedError } from "./repository";
 import { isUnread } from "./reading";
 import {
   applyMetadataPatch,
@@ -278,6 +294,21 @@ export class SupabaseBrainRepository implements EnrichableRepository {
     return row ? toItem(row as unknown as ItemRow) : null;
   }
 
+  async listItems(f: ListFilter) {
+    let q = this.db.from("knowledge_items").select(ITEM_COLUMNS).eq("user_id", this.uid).neq("status", "archived");
+    if (f.folderPath) q = q.eq("folder_path", f.folderPath);
+    if (f.type) q = q.eq("type", f.type);
+    if (f.since) q = q.gte("updated_at", f.since);
+    const rows = unwrap(await q.order("updated_at", { ascending: false }).limit(Math.min(Math.max(f.limit, 1), 100)));
+    return ((rows ?? []) as unknown as ItemRow[]).map(toItem);
+  }
+
+  async insight(kind: string, key: string) {
+    // Derived state only; a missing row or table reads as nothing.
+    const { data, error } = await this.db.from("user_insights").select("payload").eq("user_id", this.uid).eq("kind", kind).eq("key", key).maybeSingle();
+    return error ? null : ((data as { payload?: unknown } | null)?.payload ?? null);
+  }
+
   async getItem(id: string) {
     const row = unwrap(
       await this.db
@@ -302,7 +333,7 @@ export class SupabaseBrainRepository implements EnrichableRepository {
     return rows ?? [];
   }
 
-  async saveItem(input: NewItem): Promise<SaveResult> {
+  async saveItem(input: NewItem, opts: SaveOptions = {}): Promise<SaveResult> {
     const known = unwrap(
       await this.db.from("tags").select("name").eq("user_id", this.uid).limit(2000),
     );
@@ -318,6 +349,7 @@ export class SupabaseBrainRepository implements EnrichableRepository {
     const merge = async (): Promise<SaveResult | null> => {
       const hit = await findDuplicate(this.db, this.uid, candidate, keys);
       if (!hit) return null;
+      if (opts.mayMerge && !opts.mayMerge(hit.item)) throw new DuplicateRefusedError();
       const patch = await mergeInto(this.db, this.uid, hit.item, candidate, keys);
       if (patch.tags)
         await this.touchTags(patch.tags.filter((t) => !(hit.item.tags ?? []).includes(t)));
@@ -643,6 +675,43 @@ export class SupabaseBrainRepository implements EnrichableRepository {
       if (!rows || rows.length < PAGE) break;
     }
     return [...counts].map(([folder_path, items]) => ({ folder_path, items }));
+  }
+
+  async searchFiles(p: FileSearchParams): Promise<FileHit[]> {
+    const hits = await matchSourceFiles(this.db, this.uid, {
+      queryText: p.query,
+      queryEmbedding: p.embedding,
+      filterEmbeddingModel: p.embeddingModel,
+      matchCount: p.limit + 5,
+      source: p.source,
+      year: p.year,
+      tier: p.tier,
+    }).catch(() => []);
+    return hits
+      .filter((h) => !h.sensitive)
+      .slice(0, p.limit)
+      .map((h) => ({
+        file_id: h.file_id,
+        ref: h.ref,
+        name: h.name,
+        ext: h.ext,
+        kind: h.kind,
+        description: h.description,
+        size_bytes: h.size_bytes,
+        mtime: h.mtime,
+        tier: h.tier,
+        online_only: h.online_only,
+        entry_id: h.promoted_item_id,
+        snippet: fileSnippet(h.chunk_text) || (h.description ?? ""),
+      }));
+  }
+
+  async pluginsState() {
+    // A database without the column (migration 20261128140000) is remembered for a while.
+    if (columnMissing("user_settings.plugins")) return {};
+    const { data, error } = await this.db.from("user_settings").select("plugins").eq("user_id", this.uid).maybeSingle();
+    if (isMissingColumn(error)) markColumnMissing("user_settings.plugins");
+    return error ? {} : ((data as { plugins?: unknown } | null)?.plugins ?? {});
   }
 
   async listTasks({ includeDone, project_item_id, timeframe, exported }: TaskFilter) {

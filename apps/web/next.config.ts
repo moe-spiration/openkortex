@@ -62,7 +62,7 @@ const nextConfig: NextConfig = {
   // fails local builds. The monorepo root is traced so workspace packages are included.
   ...(standalone ? { output: "standalone" as const, outputFileTracingRoot: fileURLToPath(new URL("../../", import.meta.url)) } : {}),
   poweredByHeader: false,
-  transpilePackages: ["@kortex/db", "@kortex/i18n", "@kortex/ai-core", "@kortex/mcp-server", "@kortex/theme-packs", "@kortex/ui"],
+  transpilePackages: ["@kortex/db", "@kortex/i18n", "@kortex/ai-core", "@kortex/mcp-server", "@kortex/md-sync", "@kortex/plugins", "@kortex/theme-packs", "@kortex/ui"],
   // Loaded by Node at runtime instead of being bundled: linkedom's CSS object model
   // (@acemir/cssom) has circular modules that broke when webpack bundled them into the server
   // chunks ("reading 'prototype'" in production, taking every server action down with it). The

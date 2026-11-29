@@ -28,19 +28,26 @@ import {
 } from "./type-registry";
 
 const migrationsDir = join(__dirname, "..", "supabase", "migrations");
-const migration = readFileSync(join(migrationsDir, "20261101000000_type_registry.sql"), "utf8");
+const migrationNames = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+/** The newest migration that contains `needle` (type CHECK, _bootstrap_user): it is what the database ends up with. */
+const newest = (needle: RegExp): string => {
+  const name = [...migrationNames].reverse().find((f) => needle.test(readFileSync(join(migrationsDir, f), "utf8")));
+  return name ? readFileSync(join(migrationsDir, name), "utf8") : "";
+};
+const checkMigration = newest(/knowledge_items_type_check check/);
+const migration = newest(/function kortex\._bootstrap_user/);
 
 describe("type registry", () => {
   it("is the single source of the type list", () => {
     expect([...KNOWLEDGE_ITEM_TYPES]).toEqual(Object.keys(TYPE_REGISTRY));
-    expect(KNOWLEDGE_ITEM_TYPES).toHaveLength(32);
+    expect(KNOWLEDGE_ITEM_TYPES).toHaveLength(35);
     expect([...NEW_TYPED_TYPES]).toEqual([
-      "movie", "book", "product", "place", "snippet", "inspiration", "receipt", "prompt", "session",
+      "movie", "book", "product", "place", "snippet", "inspiration", "receipt", "prompt", "session", "case", "decision",
     ]);
   });
 
   it("matches the type CHECK constraint of the migration", () => {
-    const check = /knowledge_items_type_check check \(\s*type in \(([\s\S]*?)\)\s*\);/.exec(migration);
+    const check = /knowledge_items_type_check check \(\s*type in \(([\s\S]*?)\)\s*\);/.exec(checkMigration);
     expect(check).not.toBeNull();
     const inDb = [...(check?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect([...inDb].sort()).toEqual([...KNOWLEDGE_ITEM_TYPES].sort());
@@ -120,12 +127,24 @@ describe("type registry", () => {
     expect(validateTypeMetadata("note", { anything: 1 })).toEqual({ ok: true, metadata: { anything: 1 } });
   });
 
-  it("no later migration redefines the bootstrap folders of the type registry", () => {
-    const names = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
-    const at = names.indexOf("20261101000000_type_registry.sql");
-    expect(at).toBeGreaterThanOrEqual(0);
-    for (const later of names.slice(at + 1))
-      expect(readFileSync(join(migrationsDir, later), "utf8")).not.toMatch(/_bootstrap_user/);
+  it("validates the possessions and cases fields", () => {
+    expect(validateTypeMetadata("asset", { purchase_date: "2026-11-14", merchant: "MediaMarkt", warranty_until: "2028-11-14", serial_number: "LG-1", manual: "https://lg.com/m.pdf" }).ok).toBe(true);
+    expect(validateTypeMetadata("asset", { warranty_until: "14.11.2028" }).ok).toBe(false);
+    expect(validateTypeMetadata("case", { status: "waiting", deadline: "2026-12-01", counterparty: "HUK", reference_number: "AZ 12/3" }).ok).toBe(true);
+    expect(validateTypeMetadata("case", { status: "pending" }).ok).toBe(false);
+    expect(typeStatuses("case")).toEqual(["open", "waiting", "closed"]);
+  });
+
+  it("the newest _bootstrap_user creates every system folder of the type registry", () => {
+    for (const path of SYSTEM_FOLDER_PATHS) {
+      const [parent, name] = path.split("/");
+      if (name) expect(migration, path).toMatch(new RegExp(`\\('${parent}',\\s+'${name}'`));
+      else expect(migration, path).toContain(`('${parent}'`);
+    }
+  });
+
+  it("the newest type CHECK and _bootstrap_user live in the same migration (a new type changes both)", () => {
+    expect(checkMigration).toBe(migration);
   });
 });
 

@@ -2,9 +2,9 @@ import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { McpPort } from "./service";
+import type { McpPort } from "./remote-mcp";
 
-/* The real MCP side of the Griply connection: the SDK's OAuth helper and a short-lived client per call. */
+/* The real MCP side of every remote-MCP connection: the SDK's OAuth helper and a short-lived client per call. */
 
 const TIMEOUT_MS = 20_000;
 

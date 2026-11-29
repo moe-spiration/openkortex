@@ -171,6 +171,22 @@ export function createSupabaseJobStore(service: () => KortexClient): JobStore {
     },
     async prune(days) {
       const before = new Date(Date.now() - days * 86_400_000).toISOString();
+      // Failed jobs keep their staged upload for a retry; it goes with the row.
+      const { data: staged } = await service()
+        .from("ingest_jobs")
+        .select("payload")
+        .eq("status", "error")
+        .lt("finished_at", before)
+        .not("payload->file", "is", null)
+        .limit(500);
+      const files = ((staged ?? []) as unknown as { payload: JobPayload }[])
+        .map((r) => r.payload?.file)
+        .filter((f): f is StagedFile => !!f?.bucket && !!f.path);
+      for (const bucket of new Set(files.map((f) => f.bucket)))
+        await service()
+          .storage.from(bucket)
+          .remove(files.filter((f) => f.bucket === bucket).map((f) => f.path))
+          .catch(() => {});
       const { error } = await service()
         .from("ingest_jobs")
         .delete()

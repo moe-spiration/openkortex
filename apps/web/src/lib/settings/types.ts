@@ -5,7 +5,7 @@ import type { UserSettingsRow } from "@/lib/mock/settings";
  * has its own card and actions (server/ingest/mail/settings.ts), so a settings read keeps working
  * before migration 20261101100000 is applied.
  */
-export type ClientUserSettings = Omit<UserSettingsRow, "mcp_token_hash" | "inbound_mail_token" | "inbound_mail_rotated_at">;
+export type ClientUserSettings = Omit<UserSettingsRow, "mcp_token_hash" | "inbound_mail_token" | "inbound_mail_rotated_at" | "declarative_plugins">;
 
 /** What the UI knows about the MCP bearer token after it was shown once. */
 export interface McpTokenInfo {

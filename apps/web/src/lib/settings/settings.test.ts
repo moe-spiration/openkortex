@@ -63,6 +63,20 @@ describe("user_settings patch whitelist", () => {
     expect(checkUserSettingsPatch(null).ok).toBe(false);
     expect(checkUserSettingsPatch([]).ok).toBe(false);
   });
+
+  it("plugins: only plugins of this build, a switch and settings their schema allows", () => {
+    expect(checkUserSettingsPatch({ plugins: { radar: { enabled: false } } }).ok).toBe(true);
+    expect(checkUserSettingsPatch({ plugins: { radar: { settings: { budget_share_pct: 50 } } } }).ok).toBe(true);
+    expect(checkUserSettingsPatch({ plugins: { radar: { settings: { budget_share_pct: 150 } } } }).ok).toBe(false);
+    expect(checkUserSettingsPatch({ plugins: { radar: { enabled: "yes" } } }).ok).toBe(false);
+  });
+
+  it("plugins: a stale state (a plugin or field this build lacks) is dropped, never blocks the save", () => {
+    const r = checkUserSettingsPatch({
+      plugins: { nope: { enabled: true }, radar: { enabled: false, settings: { unknown: 1, budget_share_pct: 40 }, extra: 1 } },
+    });
+    expect(r).toEqual({ ok: true, patch: { plugins: { radar: { enabled: false, settings: { budget_share_pct: 40 } } } } });
+  });
 });
 
 describe("theme pack and accent", () => {

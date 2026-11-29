@@ -36,7 +36,16 @@ export interface BearerAuthOptions {
   /** Fixed token for local use; acts as `staticUserId` (no scopes, no expiry). */
   staticToken?: string;
   staticUserId?: string;
+  /**
+   * Personal API tokens (`kx_...`) with MCP scopes: resolves the raw token to its owner and its
+   * "mcp:" scopes (kortex.mcp_token_auth), null when unknown, revoked, expired or without MCP scope.
+   */
+  personalToken?: (raw: string) => Promise<{ userId: string; tokenId: string; scopes: string[] } | null>;
+  /** Owners a personal token may act for (the instance's allowed users); missing = any. */
+  allowedUserIds?: readonly string[];
 }
+
+const PERSONAL_TOKEN = /^kx_[A-Za-z0-9_-]{43}$/;
 
 /**
  * Turns an `Authorization` header into who is calling, trying in order: a token issued by this
@@ -44,9 +53,17 @@ export interface BearerAuthOptions {
  * static MCP_BEARER_TOKEN. Null for anything else.
  */
 export function createBearerAuthenticator(opts: BearerAuthOptions) {
-  return (header: string | undefined): AuthInfo | null => {
+  return async (header: string | undefined): Promise<AuthInfo | null> => {
     const raw = /^Bearer\s+(\S+)\s*$/i.exec(header ?? "")?.[1];
     if (!raw) return null;
+
+    if (opts.personalToken && PERSONAL_TOKEN.test(raw)) {
+      const hit = await opts.personalToken(raw).catch(() => null);
+      if (!hit || !UUID.test(hit.userId)) return null;
+      const allowed = opts.allowedUserIds ?? opts.oauth?.cfg.allowedUserIds;
+      if (allowed && !allowed.includes(hit.userId)) return null;
+      return { kind: "personal", userId: hit.userId, clientId: hit.tokenId, scopes: hit.scopes };
+    }
 
     if (opts.oauth) {
       const own = opts.oauth.provider.verifyAccessToken(raw);

@@ -5,6 +5,7 @@ import {
   findDuplicate,
   insertOrMerge,
   normalizeUrl,
+  POSSESSION_KEY,
   type DedupCandidate,
   type Insert,
   type DedupItem,
@@ -735,7 +736,10 @@ async function acceptFile(
   const { folder, manual } = await resolvePlacement(ctx, req.folder_path);
   const tags = cleanTags(req.tags);
   const itemId = deps.uuid();
-  const type = initialTypeForFile(req.file.name, req.file.type);
+  const detected = initialTypeForFile(req.file.name, req.file.type);
+  // A photo marked as receipt (or purchase) is read by the receipt extraction (typed capture, vision).
+  const asReceipt = req.type_hint === "receipt" && detected === "image";
+  const type = asReceipt ? "receipt" : detected;
   const title =
     req.title ??
     (req.file.name
@@ -765,6 +769,8 @@ async function acceptFile(
         original_file_name: req.file.name,
         user_note: req.note?.trim() || null,
         ingest: { state: "queued" },
+        // Possessions plugin: once the receipt is read, the asset is created (server/plugins/possessions.ts).
+        ...(asReceipt && req.purchase ? { [POSSESSION_KEY]: { create_asset: true } } : {}),
       }),
     },
   );
@@ -778,6 +784,7 @@ async function acceptFile(
       fileName: req.file.name,
       mimeType: req.file.type || undefined,
       manualTags: tags,
+      ...(asReceipt ? { typeHint: "receipt" as const } : {}),
       ...(manual ? { targetFolderId: folder.id, targetFolderPath: folder.folder_path } : {}),
     },
     { keepTitle: !!req.title, userNote: req.note?.trim() || null },

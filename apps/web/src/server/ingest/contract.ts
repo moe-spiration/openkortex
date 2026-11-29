@@ -202,6 +202,12 @@ export interface FileIngestRequest {
   tags?: string[];
   title?: string;
   note?: string;
+  /**
+   * `receipt`: the photo is a receipt (read with the receipt extraction). With `purchase` the receipt
+   * also becomes an asset (possessions plugin): a purchase photo of a receipt or of the device itself.
+   */
+  type_hint?: "receipt";
+  purchase?: boolean;
 }
 
 export type IngestKind = IngestRequest["kind"] | "file";

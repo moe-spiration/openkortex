@@ -17,6 +17,8 @@ import type { useEntryActions } from "../../ui/entryActions";
 import { CHIP_LABEL, EMPTY, SORT_LABEL, SUGGESTIONS, useLibraryModel, VIEWS } from "../libraryModel";
 import { EmptyState, GroupHead, RButton, RChipRow, RRow, RSegment, RSkeletonRows, RuheLocBar, SyncLine } from "../../ui/ruhe";
 import { RUHE_SPACE } from "../../theme/tokens";
+import { fileHitSub } from "../../lib/fileHits";
+import { useFileHits } from "../useFileHits";
 
 const PAD = { text: RUHE_SPACE.page, surface: RUHE_SPACE.surface };
 
@@ -42,6 +44,8 @@ export function LibraryRuhe() {
   const { a, d, act, sel, list, shown, groups, hasQuery, browse, folder, setFolder } = m;
   const lens = lensOf(a.scope, a.chip);
   const search = a.searchOpen;
+  // File memory: files of the PC's source folders that match the query (plugin file-memory, signed in).
+  const fh = useFileHits(hasQuery ? a.q : "");
   const mixes = useMemo(() => mixesOf(d.entries), [d.entries]);
   const week = useMemo(() => weekOf(d.entries), [d.entries]);
   const rowH = useRef<RowHandlers>(null!);
@@ -63,6 +67,7 @@ export function LibraryRuhe() {
       title: t("Library"),
       items: [
         { label: t("New note"), icon: "plus", run: () => router.push("/editor") },
+        { label: t("New decision"), icon: "flag", run: () => router.push("/editor?kind=decision") },
         ...VIEWS.filter((v) => v.key !== a.view).map((v) => ({ label: t("View: {view}", { view: t(v.aria) }), icon: v.icon, run: () => a.setView(v.key) })),
         { label: t("Sort: {order}", { order: t(SORT_LABEL[a.sort] ?? "") }), icon: "sort", run: () => a.setSort(SORTS[(SORTS.findIndex(([k]) => k === a.sort) + 1) % SORTS.length]![0] as never) },
         { label: t("Favorites"), icon: "star", run: () => a.setScope("favorites") },
@@ -233,8 +238,26 @@ export function LibraryRuhe() {
         {m.firstLoad && <RSkeletonRows n={6} />}
         {(!browse || !!folder || hasQuery) && listBody()}
 
+        {hasQuery && !!fh.files.length && (
+          <View>
+            <GroupHead label={t("Files on your computer")} count={fh.files.length} />
+            {fh.files.map((f, i) => (
+              <RRow
+                key={f.file_id}
+                icon={f.online_only ? "sync" : "fileText"}
+                title={f.name}
+                sub={fileHitSub(f)}
+                first={i === 0}
+                disabled={fh.busy === f.file_id}
+                accessibilityLabel={t("Open file {name}", { name: f.name })}
+                onPress={() => void fh.open(f)}
+              />
+            ))}
+          </View>
+        )}
+
         {list.length === 0 && (a.scope === "favorites" || a.scope === "archive") && !hasQuery && <EmptyState icon={a.scope === "archive" ? "archive" : "star"} pic={a.scope === "archive" ? "stack" : "idea"} title={t(EMPTY[a.scope][0])} help={t(EMPTY[a.scope][1])} action={{ label: t("All"), onPress: () => a.setScope("all") }} />}
-        {list.length === 0 && !m.firstLoad && (a.scope === "all" || hasQuery) && (
+        {list.length === 0 && !fh.files.length && !m.firstLoad && (a.scope === "all" || hasQuery) && (
           <EmptyState
             icon="search"
             pic="search"

@@ -51,7 +51,9 @@ export function Editor() {
   const kb = useKeyboardInset();
   const a = useApp();
   const d = useData();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  // kind=decision: a new entry of the decision journal (the server adds the follow-ups and the review section).
+  const { id, kind } = useLocalSearchParams<{ id?: string; kind?: string }>();
+  const decision = !id && kind === "decision";
   const entry = id ? d.entryById(id) : undefined;
 
   const [title, setTitle] = useState(entry?.title ?? "");
@@ -109,11 +111,12 @@ export function Editor() {
   const save = async () => {
     if (!title.trim() && !body.trim()) return a.say(t("Write something first"));
     setSaving(true);
-    const r = await d.writeNote(id ?? null, title.trim() || body.trim().split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 80) || t("Untitled note"), body);
+    const fallback = decision ? t("Decision") : t("Untitled note");
+    const r = await d.writeNote(id ?? null, title.trim() || body.trim().split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 80) || fallback, body, { decision });
     setSaving(false);
     if ("error" in r) return a.say(r.error);
     saved.current = { title, body: normalize(body) };
-    a.say(id ? t("Saved") : t("Note created"));
+    a.say(id ? t("Saved") : decision ? t("Decision saved: Kortex asks after 3 and 6 months how it turned out") : t("Note created"));
     if (!id) leave();
   };
 
@@ -215,7 +218,7 @@ export function Editor() {
           onSubmitEditing={() => blocks[0] && mode === "blocks" && setFocus({ id: blocks[0].id, pos: 0 })}
           style={[ruhe ? { fontFamily: FONT.sans700, fontSize: 24, lineHeight: 29, letterSpacing: -0.6, color: th.t1, paddingVertical: 4 } : { fontFamily: FONT.sans300, fontSize: 32, lineHeight: 38, letterSpacing: -0.64, color: th.textPrimary, paddingVertical: 4 }, Platform.OS === "web" ? ({ outlineStyle: "none" } as never) : null]}
         />
-        <Help>{entry ? `${entry.type} · ${entry.when}` : t("New note · goes to the Inbox")}</Help>
+        <Help>{entry ? `${entry.type} · ${entry.when}` : decision ? t("New decision · what you decide and why; options, assumptions and confidence are its properties") : t("New note · goes to the Inbox")}</Help>
         {mode === "blocks" ? (
           <BlockList
             blocks={blocks}

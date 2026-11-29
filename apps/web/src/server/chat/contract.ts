@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentSkillSchema } from "./skills";
 
 // POST /api/chat — streaming Hybrid-RAG copilot.
 
@@ -44,7 +45,7 @@ export const ChatRequestSchema = z
     /** read = no changes, ask = changes are proposed and wait for confirmation, self = changes run at once. */
     autonomy: z.enum(["read", "ask", "self"]).default("ask"),
     /** A skill picked with a slash command (/briefing, /recherche …). */
-    skill: z.enum(["briefing", "research", "tidy", "draft", "week", "dossier"]).optional(),
+    skill: AgentSkillSchema.optional(),
   })
   .superRefine((r, ctx) => {
     if (r.mode === "note" && !r.item_id)

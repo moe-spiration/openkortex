@@ -238,3 +238,31 @@ describe("placement confidence (zero-setup auto-placement)", () => {
     expect(fallbackEnrichment(input, ctx).placementConfidence).toBe(0);
   });
 });
+
+describe("filing hint (dropzone filing assistant)", () => {
+  const pdf = { type: "pdf" as const, sourcePlatform: "upload", contentMd: "x", isManualPlacement: false };
+
+  it("keeps the name parts of a file from the same organizer call", async () => {
+    const { normalizeEnrichment } = await import("../src/enrichment/auto-organizer");
+    const out = normalizeEnrichment(
+      { ...answer, filing: { document_date: "2026-11-14", kind: " Rechnung ", counterparty: "MediaMarkt", subject: "Fernseher LG OLED" } },
+      pdf,
+      ctx,
+    );
+    expect(out.filing).toEqual({ document_date: "2026-11-14", kind: "Rechnung", counterparty: "MediaMarkt", subject: "Fernseher LG OLED" });
+  });
+
+  it("drops impossible dates, empty hints and hints for non-files", async () => {
+    const { normalizeEnrichment, normalizeFilingHint } = await import("../src/enrichment/auto-organizer");
+    expect(normalizeFilingHint({ document_date: "2026-02-31", kind: "Brief" })).toEqual({
+      document_date: null,
+      kind: "Brief",
+      counterparty: null,
+      subject: null,
+    });
+    expect(normalizeFilingHint({ document_date: "", kind: " " })).toBeNull();
+    expect(normalizeFilingHint(null)).toBeNull();
+    const note = normalizeEnrichment({ ...answer, filing: { kind: "Rechnung" } }, { ...pdf, type: "note" }, ctx);
+    expect(note.filing).toBeNull();
+  });
+});

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentActionResult, ProposalData, StepData } from "@/server/chat/agent";
 import type { Citation } from "@/lib/api/client";
+import { promoteFile } from "@/lib/api/client";
 import { answerNote, citedNumbers, parseAnswer, type Inline } from "@/lib/shell/answer-format";
 import { useCopilotChat, type CopilotMessage } from "@/lib/shell/copilot-chat";
 import { scopeLabel } from "@/lib/shell/orbit";
@@ -74,7 +75,14 @@ export function AnswerActions({
 export function useOpenItem() {
   const router = useRouter();
   const { openNote } = useShell();
-  return (id: string) => (noteById(id) ? openNote(id) : router.push(`/notes/${id}`));
+  const open = (id: string) => (noteById(id) ? openNote(id) : router.push(`/notes/${id}`));
+  // A file of the file memory (`file:<id>`) becomes an entry when it is opened, then that opens.
+  return (id: string) => {
+    if (!id.startsWith("file:")) return open(id);
+    void promoteFile(id.slice(5))
+      .then((r) => open(r.item_id))
+      .catch(() => undefined);
+  };
 }
 
 function InlineText({ c, cites, onCite }: { c: Inline[]; cites: Map<number, Citation>; onCite: (cit: Citation) => void }): ReactNode {

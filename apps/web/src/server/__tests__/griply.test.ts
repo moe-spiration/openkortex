@@ -6,6 +6,7 @@ import {
   finishGriplyConnect,
   griplyOverview,
   griplyStatus,
+  griplyTasks,
   handOverToGriply,
   startGriplyConnect,
   type ConnectionRow,
@@ -53,6 +54,10 @@ function fakeMcp(opts: { tools?: string[]; fail?: () => Error | null } = {}) {
         return args.cursor
           ? { structuredContent: { goals: [{ id: "g2", name: "Second page goal", lifeAreas: [{ id: "a1" }] }] } }
           : { structuredContent: { lifeAreas: [{ id: "a1", name: "Health" }], goals: [{ id: "g1", name: "Run", lifeAreas: [{ id: "a1" }] }], nextCursor: "next" } };
+      }
+      if (name === "get_tasks") {
+        const ids = (args.taskIds as string[]).filter((id) => id !== "gone");
+        return { structuredContent: { tasks: ids.map((id) => ({ id, name: `Task ${id}`, completed: id === "t2", date: "2026-12-01" })), notFoundIds: [] } };
       }
       if (name === "create_tasks") return { content: [{ type: "text", text: JSON.stringify({ results: [{ created: true, id: "gt-1", type: "task" }] }) }] };
       return { isError: true, content: [{ type: "text", text: "unknown tool" }] };
@@ -169,5 +174,21 @@ describe("Griply connection", () => {
     await connect(io);
     expect(await disconnectGriply(io, USER)).toMatchObject({ state: "off" });
     expect(store.rows.size).toBe(0);
+  });
+
+  it("reads handed-over tasks live in batches of 25 and caches them for five minutes", async () => {
+    const { io, calls, tick } = setup();
+    await connect(io);
+    const refs = [...Array.from({ length: 30 }, (_, i) => `griply:t${i + 1}`), "griply:gone", "other:x"];
+    const live = await griplyTasks(io, USER, refs);
+    expect(calls.filter((c) => c.name === "get_tasks").map((c) => (c.args.taskIds as string[]).length)).toEqual([25, 6]);
+    expect(live.get("griply:t2")).toEqual({ title: "Task t2", done: true, due: "2026-12-01" });
+    expect(live.has("griply:gone")).toBe(false);
+    expect(live.size).toBe(30);
+    await griplyTasks(io, USER, refs);
+    expect(calls.filter((c) => c.name === "get_tasks")).toHaveLength(2);
+    tick(5 * 60_000 + 1);
+    await griplyTasks(io, USER, refs);
+    expect(calls.filter((c) => c.name === "get_tasks")).toHaveLength(4);
   });
 });

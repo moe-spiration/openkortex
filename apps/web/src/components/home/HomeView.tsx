@@ -21,6 +21,7 @@ const HOME_BG = "/home/home.webp";
 import { LifeMini } from "./LifeMini";
 import { MorningBriefing } from "./MorningBriefing";
 import { DueTodayCard } from "./DueToday";
+import { FiledTodayCard } from "./FiledToday";
 import { AgentNight } from "./AgentNight";
 import { DailyStack } from "./DailyStack";
 import { energyHistory, energyNotes, HISTORY_DAYS } from "./overview";
@@ -170,7 +171,12 @@ export function HomeView() {
           />
         );
       case "d":
-        return <DueTodayCard day={day} openNote={nav.openNote} />;
+        return (
+          <>
+            <DueTodayCard day={day} openNote={nav.openNote} />
+            <FiledTodayCard openNote={nav.openNote} />
+          </>
+        );
       case "r":
         return <Rediscover now={now} view={view} go={nav.go} />;
       case "j":

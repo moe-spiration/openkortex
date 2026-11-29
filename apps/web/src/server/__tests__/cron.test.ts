@@ -142,6 +142,24 @@ describe("POST /api/cron/digest", () => {
     ]);
   });
 
+  it("off means off: no weekly digest while the Digests plugin is switched off", async () => {
+    const { h, db } = make();
+    db.rows("user_settings")[0]!.plugins = { digest: { enabled: false } };
+    expect((await (await h.digest(call())).json()).results).toEqual([]);
+    expect(db.rows("knowledge_items").filter((r) => r.type === "digest")).toHaveLength(0);
+    // Switched on again, it runs (nothing was deleted or claimed meanwhile).
+    db.rows("user_settings")[0]!.plugins = { digest: { enabled: true } };
+    expect((await (await h.digest(call())).json()).results).toEqual([expect.objectContaining({ user_id: USER_ID, status: "done" })]);
+  });
+
+  it("the Digests plugin's budget share stops the digest before the daily budget does", async () => {
+    const { h, db } = make();
+    db.rows("user_settings")[0]!.plugins = { digest: { settings: { budget_share_pct: 0 } } };
+    expect((await (await h.digest(call())).json()).results).toEqual([
+      expect.objectContaining({ user_id: USER_ID, status: "skipped", reason: "budget_exceeded" }),
+    ]);
+  });
+
   it("a user over the day budget is skipped and retried later", async () => {
     const { h, db, deps } = make({ budget: 0 });
     const body = await (await h.digest(call())).json();

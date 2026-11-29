@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useGriplyOn } from "@/lib/settings/store";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ArrowUpRight, FilePlus2, FileText, Plus, Target } from "lucide-react";
 import { TypeIcon } from "@/components/note/icons";
@@ -18,7 +19,7 @@ import { lifeHref, noteHrefById } from "@/lib/shell/routes";
 import { lifeTopic } from "@/lib/theme/topics";
 import { MOCK_TODAY, NOTE_TYPES, isLiveData, noteById } from "@/lib/workspace-data";
 import { getGriplyArea, type GriplyAreaView } from "@/server/griply/actions";
-import { feature, getLocale, msg, t } from "@/i18n";
+import { getLocale, msg, t } from "@/i18n";
 
 /*
  * One Life area in the Ruhe look (2026-11-27, mockup screen "life"): a muted hero behind the location bar
@@ -47,6 +48,8 @@ function pageExcerpt(md: string, vision: string): string {
 }
 
 export function LifeDetailRuhe({ area: a, vision, onOpen }: { area: LifeAreaDetail; vision: string; onOpen: (id: string) => void }) {
+  // The Griply connector: part of this edition and switched on (Settings > Connectors).
+  const griplyOn = useGriplyOn();
   const live = isLiveData();
   const today = MOCK_TODAY;
   const { items, createNote, createSubpage } = useNotes();
@@ -63,7 +66,7 @@ export function LifeDetailRuhe({ area: a, vision, onOpen }: { area: LifeAreaDeta
   const [griply, setGriply] = useState<GriplyAreaView | null>(null);
   const [griplyError, setGriplyError] = useState<string | null>(null);
   useEffect(() => {
-    if (!live || !feature("griply")) return;
+    if (!live || !griplyOn) return;
     let off = false;
     void getGriplyArea(a.key, [a.name]).then((r) => {
       if (off) return;
@@ -73,7 +76,7 @@ export function LifeDetailRuhe({ area: a, vision, onOpen }: { area: LifeAreaDeta
     return () => {
       off = true;
     };
-  }, [live, a.key, a.name]);
+  }, [live, griplyOn, a.key, a.name]);
   const goals: Goal[] = live
     ? [...(griply?.area?.goals ?? []), ...(griply?.area?.projects ?? [])].map((g) => ({ id: g.id, name: g.name, pct: g.progress ?? null, value: g.progress !== undefined ? `${g.progress} %` : "" }))
     : a.goals.map((g, i) => ({ id: `g${i}`, name: g.t, pct: g.pct, value: `${g.pct} %` }));
@@ -107,7 +110,7 @@ export function LifeDetailRuhe({ area: a, vision, onOpen }: { area: LifeAreaDeta
         icon="life"
         crumbs={[{ label: "Life", href: lifeHref("overview") }, { label: a.name }]}
         actions={
-          feature("griply") ? (
+          griplyOn ? (
             <a href={GRIPLY_APP_URL} target="_blank" rel="noreferrer noopener" className="rz-bbtn rz-bbtn--ghost">
               <Target aria-hidden size={14} strokeWidth={1.75} />
               {t("Goals in Griply")}
@@ -146,7 +149,7 @@ export function LifeDetailRuhe({ area: a, vision, onOpen }: { area: LifeAreaDeta
           </h1>
           <p className="rz-lf-vision">{vision || a.focus || t("No vision yet.")}</p>
 
-          {feature("griply") && (
+          {griplyOn && (
             <section aria-label={t("Goals")}>
               <h2 className="rz-lf-h2">
                 {t("Goals")} <span>{t("from Griply, read only")}</span>

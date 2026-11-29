@@ -5,7 +5,7 @@
  */
 
 export type JobStatus = "queued" | "running" | "waiting" | "done" | "error" | "cancelled";
-export type JobOrigin = "manual" | "standing" | "task" | "presort";
+export type JobOrigin = "manual" | "standing" | "task" | "presort" | "event" | "plugin";
 export type JobAutonomy = "read" | "ask" | "self";
 
 export interface JobActionResult {
@@ -48,6 +48,10 @@ export interface StandingOrderView {
   autonomy: JobAutonomy;
   enabled: boolean;
   lastPeriod: string | null;
+  /** "item": runs when an entry of `triggerType` and/or with `triggerTag` arrives, not on a schedule. */
+  trigger?: "schedule" | "item";
+  triggerType?: string | null;
+  triggerTag?: string | null;
 }
 
 const active = (s: JobStatus) => s === "queued" || s === "running";
@@ -80,7 +84,11 @@ export function overnightJobs(jobs: readonly JobView[], now: Date): JobView[] {
     .sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""));
 }
 
-/** Whether the text reads like a standing order ("Jeden Morgen …", "Sonntags um 18 …", "Every Friday …"); the server parses it. */
+/**
+ * Whether the text reads like a standing order ("Jeden Morgen …", "Sonntags um 18 …", "Every Friday …",
+ * "Wenn ein Beleg kommt, …", "When a receipt arrives, …"); the server parses it.
+ */
 export function looksLikeStandingOrder(text: string): boolean {
+  if (/^(?:(?:when(?:ever)?|wenn|sobald)\s+(?:a|an|ein|eine|einer|new|neuer?|neues?)\s+.+?\s+(?:arrives|comes in|is saved|is added|kommt|eingeht|ankommt|reinkommt|landet|gespeichert wird)|(?:for (?:every|each)|with every|bei jede[mnr]|für jede[nrs]?|mit jede[mnr])\s+.+?)\s*[,:]\s*\S/is.test(text.trim())) return true;
   return /^(jeden|jede|jedes|täglich|taeglich|morgens|abends|every|daily|(mon|diens|mittwoch|donners|frei|sams|sonn)tags?|sonnabends?|(mon|tues|wednes|thurs|fri|satur|sun)days?)\b/i.test(text.trim());
 }

@@ -1,5 +1,5 @@
-import { slugify, type RawIngestInput } from "@kortex/ai-core";
-import type { KnowledgeItemType, Row } from "@kortex/db";
+import { blockedPageReason, slugify, type RawIngestInput } from "@kortex/ai-core";
+import { STORAGE_BUCKETS, storagePath, type KnowledgeItemType, type Row } from "@kortex/db";
 import type { AuthContext } from "../auth";
 import type { ServerDeps } from "../deps";
 import {
@@ -13,6 +13,8 @@ import {
   replaceOpenActionItems,
   updateItem,
 } from "../repo";
+import { afterItemProcessed } from "../plugins/hooks";
+import { isSensitive, sensitiveSets } from "../sensitive";
 import { createSupabaseStorageGateway } from "../storage";
 import { mergeEnrichedDuplicate } from "./enrich-dedup";
 import { createMediaGuard, sttPricePerSecond } from "./media-guard";
@@ -64,6 +66,7 @@ export async function processItem(
     "type",
     "folder_id",
     "folder_path",
+    "content_md",
   ]);
   if (!current) return; // deleted before the job ran
   // No AI key at all (a fresh self-hosted installation): the capture is kept as it was saved.
@@ -79,14 +82,22 @@ export async function processItem(
     deps.log.info(`ingest ${itemId}: no AI key configured, saved without AI processing`);
     return;
   }
-  await updateItem(c, userId, itemId, {
-    status: "processing",
-    metadata: mergeJson(current.metadata, {
-      ingest: { state: "processing", started_at: deps.now().toISOString() },
-    }),
-  });
-
   try {
+    // Sensitive folder or tag: no model call at all (no summary, OCR, tags, embeddings). The capture
+    // is kept as it was saved, a file is stored as the original. Inside the try: when the marks
+    // cannot be read (fail closed) or keeping fails, the job retries and the last attempt marks
+    // the entry failed instead of leaving it pending.
+    if (isSensitive(current, await sensitiveSets(ctx))) {
+      await keepSensitive(deps, ctx, itemId, current.metadata, input);
+      return;
+    }
+    await updateItem(c, userId, itemId, {
+      status: "processing",
+      metadata: mergeJson(current.metadata, {
+        ingest: { state: "processing", started_at: deps.now().toISOString() },
+      }),
+    });
+
     const settings = await getUserSettings(c, userId);
     const context = {
       ...(await loadOrganizerContext(c, userId, settings)),
@@ -108,11 +119,16 @@ export async function processItem(
     });
     let result;
     let usedFallback = false;
+    // Last attempt at an unreadable page: the import's text, else what the capture already holds
+    // (title and link), so a blocked site ends as a bookmark instead of an error.
+    // An error page's title ("Access Denied") is no bookmark worth keeping.
+    const ownText = current.content_md?.trim() && !blockedPageReason(current.title ?? "", "") ? current.content_md.trim() : "";
+    const fallbackText = options.fallbackText?.trim() || ownText;
     try {
-      result = await pipeline.ingest({ ...input, userId, itemId }, context);
+      result = await pipeline.ingest({ ...input, userId, itemId, lastAttempt: attempt.final }, context);
     } catch (err) {
       // Re-crawl of an import: the page is gone or unreadable → keep the export's own text.
-      if (!attempt.final || !input.url || !options.fallbackText?.trim()) throw err;
+      if (!attempt.final || !input.url || !fallbackText) throw err;
       deps.log.info(`ingest ${itemId}: re-crawl failed, using the imported text`, String(err));
       const { url: _url, clientHint: _hint, ...rest } = input;
       void _url;
@@ -120,7 +136,7 @@ export async function processItem(
       result = await pipeline.ingest(
         {
           ...rest,
-          rawText: options.fallbackText,
+          rawText: fallbackText,
           ...(current.type ? { typeHint: current.type as KnowledgeItemType } : {}),
           userId,
           itemId,
@@ -131,6 +147,7 @@ export async function processItem(
     }
     if (options.enrichOnly) {
       await applyEnrichment(deps, ctx, itemId, current, result);
+      await afterItemProcessed(deps, ctx, itemId);
       return;
     }
 
@@ -186,6 +203,8 @@ export async function processItem(
     await replaceChunks(c, userId, itemId, result.chunks);
     await replaceOpenActionItems(c, userId, itemId, result.actionItems);
     await bumpTags(c, userId, tags);
+    // Plugin hooks and event standing orders (never fail the ingest).
+    await afterItemProcessed(deps, ctx, itemId);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (attempt.final) await markItemFailed(deps, ctx, itemId, message).catch(() => {});
@@ -205,6 +224,36 @@ export async function processItem(
 }
 
 type ItemRow = Row<"knowledge_items">;
+
+/** Bucket of an original file by its type (the same split the adapters use). */
+const bucketOf = (mime: string | undefined) =>
+  mime?.startsWith("audio/") ? STORAGE_BUCKETS.audio : mime?.startsWith("image/") ? STORAGE_BUCKETS.media : STORAGE_BUCKETS.documents;
+
+/** A capture in a sensitive folder or with a sensitive tag: stored as it came, without any model call. */
+async function keepSensitive(
+  deps: ServerDeps,
+  ctx: AuthContext,
+  itemId: string,
+  metadata: ItemRow["metadata"],
+  input: Omit<RawIngestInput, "userId" | "itemId">,
+): Promise<void> {
+  const { client: c, userId } = ctx;
+  let file: { file_storage_path: string } | null = null;
+  if (input.fileBuffer) {
+    const ext = /\.([a-z0-9]{1,8})$/i.exec(input.fileName ?? "")?.[1]?.toLowerCase() ?? "bin";
+    const path = storagePath(userId, `${itemId}.${ext}`);
+    await createSupabaseStorageGateway(c).upload({ bucket: bucketOf(input.mimeType), path, data: input.fileBuffer, contentType: input.mimeType ?? "application/octet-stream" });
+    file = { file_storage_path: path };
+  }
+  await updateItem(c, userId, itemId, {
+    status: "processed",
+    ...(file ?? {}),
+    metadata: mergeJson(metadata, {
+      ingest: { state: "skipped", reason: "sensitive", finished_at: deps.now().toISOString() },
+    }),
+  });
+  deps.log.info(`ingest ${itemId}: sensitive, saved without AI processing`);
+}
 type PipelineResult = Awaited<ReturnType<ReturnType<ServerDeps["createPipeline"]>["ingest"]>>;
 
 /** `enrichOnly`: AI fields on top of an item whose content, title and type are final. */

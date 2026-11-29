@@ -53,6 +53,11 @@ export interface RawIngestInput {
    * sentence TL;DR; "detailed" asks for a longer summary and more key points.
    */
   summaryLevel?: SummaryLevel;
+  /**
+   * Last attempt of a queued job: adapters that can still keep something useful (an image without
+   * its AI description) return that instead of failing, so the entry does not end in an error.
+   */
+  lastAttempt?: boolean;
 }
 
 export const SUMMARY_LEVELS = ["concise", "detailed"] as const;

@@ -19,6 +19,7 @@ export type Database = {
           context: string | null;
           exported_at: string | null;
           external_ref: string | null;
+          column_id: string | null;
           status: string;
           title: string;
           user_id: string;
@@ -38,6 +39,7 @@ export type Database = {
           context?: string | null;
           exported_at?: string | null;
           external_ref?: string | null;
+          column_id?: string | null;
           status?: string;
           title: string;
           user_id: string;
@@ -57,6 +59,7 @@ export type Database = {
           context?: string | null;
           exported_at?: string | null;
           external_ref?: string | null;
+          column_id?: string | null;
           status?: string;
           title?: string;
           user_id?: string;
@@ -87,6 +90,7 @@ export type Database = {
           finished_at: string | null;
           id: string;
           origin: string;
+          plugin_id: string | null;
           prompt: string;
           result: Json | null;
           skill: string | null;
@@ -104,6 +108,7 @@ export type Database = {
           finished_at?: string | null;
           id?: string;
           origin?: string;
+          plugin_id?: string | null;
           prompt: string;
           result?: Json | null;
           skill?: string | null;
@@ -121,6 +126,7 @@ export type Database = {
           finished_at?: string | null;
           id?: string;
           origin?: string;
+          plugin_id?: string | null;
           prompt?: string;
           result?: Json | null;
           skill?: string | null;
@@ -144,6 +150,9 @@ export type Database = {
           prompt: string;
           skill: string | null;
           title: string;
+          trigger_kind: string;
+          trigger_tag: string | null;
+          trigger_type: string | null;
           user_id: string;
           weekday: number | null;
         };
@@ -158,6 +167,9 @@ export type Database = {
           prompt: string;
           skill?: string | null;
           title: string;
+          trigger_kind?: string;
+          trigger_tag?: string | null;
+          trigger_type?: string | null;
           user_id: string;
           weekday?: number | null;
         };
@@ -172,6 +184,9 @@ export type Database = {
           prompt?: string;
           skill?: string | null;
           title?: string;
+          trigger_kind?: string;
+          trigger_tag?: string | null;
+          trigger_type?: string | null;
           user_id?: string;
           weekday?: number | null;
         };
@@ -424,6 +439,7 @@ export type Database = {
           folder_path: string;
           icon: string | null;
           id: string;
+          is_sensitive: boolean;
           is_system_default: boolean | null;
           name: string;
           parent_id: string | null;
@@ -438,6 +454,7 @@ export type Database = {
           folder_path: string;
           icon?: string | null;
           id?: string;
+          is_sensitive?: boolean;
           is_system_default?: boolean | null;
           name: string;
           parent_id?: string | null;
@@ -452,6 +469,7 @@ export type Database = {
           folder_path?: string;
           icon?: string | null;
           id?: string;
+          is_sensitive?: boolean;
           is_system_default?: boolean | null;
           name?: string;
           parent_id?: string | null;
@@ -746,6 +764,193 @@ export type Database = {
           },
         ];
       };
+      original_cache: {
+        Row: {
+          item_id: string;
+          opened_at: string | null;
+          pruned_at: string | null;
+          requested_at: string | null;
+          size_bytes: number | null;
+          state: string;
+          storage_hash: string | null;
+          updated_at: string;
+          uploaded_at: string | null;
+          user_id: string;
+          verified_at: string | null;
+          verified_hash: string | null;
+        };
+        Insert: {
+          item_id: string;
+          opened_at?: string | null;
+          pruned_at?: string | null;
+          requested_at?: string | null;
+          size_bytes?: number | null;
+          state?: string;
+          storage_hash?: string | null;
+          updated_at?: string;
+          uploaded_at?: string | null;
+          user_id: string;
+          verified_at?: string | null;
+          verified_hash?: string | null;
+        };
+        Update: {
+          item_id?: string;
+          opened_at?: string | null;
+          pruned_at?: string | null;
+          requested_at?: string | null;
+          size_bytes?: number | null;
+          state?: string;
+          storage_hash?: string | null;
+          updated_at?: string;
+          uploaded_at?: string | null;
+          user_id?: string;
+          verified_at?: string | null;
+          verified_hash?: string | null;
+        };
+        Relationships: [];
+      };
+      source_file_chunks: {
+        Row: {
+          chunk_index: number;
+          chunk_text: string;
+          embedding: string | null;
+          file_id: string;
+          id: string;
+          metadata: Json;
+          page_or_timestamp: string | null;
+          user_id: string;
+          fts: unknown;
+        };
+        Insert: {
+          chunk_index: number;
+          chunk_text: string;
+          embedding?: string | null;
+          file_id: string;
+          id?: string;
+          metadata?: Json;
+          page_or_timestamp?: string | null;
+          user_id: string;
+        };
+        Update: {
+          chunk_index?: number;
+          chunk_text?: string;
+          embedding?: string | null;
+          file_id?: string;
+          id?: string;
+          metadata?: Json;
+          page_or_timestamp?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "source_file_chunks_file_id_fkey";
+            columns: ["file_id"];
+            isOneToOne: false;
+            referencedRelation: "source_files";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      source_files: {
+        Row: {
+          cite_count: number;
+          created_at: string;
+          description: string | null;
+          evaluate_requested_at: string | null;
+          exif: Json;
+          ext: string;
+          folder: string;
+          folder_card_item_id: string | null;
+          hash: string | null;
+          id: string;
+          indexed_at: string;
+          kind: string | null;
+          mtime: string | null;
+          name: string;
+          online_only: boolean;
+          path: string;
+          promoted_item_id: string | null;
+          sensitive: boolean;
+          size_bytes: number;
+          source: string;
+          text_indexed_at: string | null;
+          tidy: Json | null;
+          tier: number;
+          updated_at: string;
+          user_id: string;
+          fts: unknown;
+        };
+        Insert: {
+          cite_count?: number;
+          created_at?: string;
+          description?: string | null;
+          evaluate_requested_at?: string | null;
+          exif?: Json;
+          ext?: string;
+          folder?: string;
+          folder_card_item_id?: string | null;
+          hash?: string | null;
+          id?: string;
+          indexed_at?: string;
+          kind?: string | null;
+          mtime?: string | null;
+          name: string;
+          online_only?: boolean;
+          path: string;
+          promoted_item_id?: string | null;
+          sensitive?: boolean;
+          size_bytes?: number;
+          source: string;
+          text_indexed_at?: string | null;
+          tidy?: Json | null;
+          tier?: number;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          cite_count?: number;
+          created_at?: string;
+          description?: string | null;
+          evaluate_requested_at?: string | null;
+          exif?: Json;
+          ext?: string;
+          folder?: string;
+          folder_card_item_id?: string | null;
+          hash?: string | null;
+          id?: string;
+          indexed_at?: string;
+          kind?: string | null;
+          mtime?: string | null;
+          name?: string;
+          online_only?: boolean;
+          path?: string;
+          promoted_item_id?: string | null;
+          sensitive?: boolean;
+          size_bytes?: number;
+          source?: string;
+          text_indexed_at?: string | null;
+          tidy?: Json | null;
+          tier?: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "source_files_folder_card_item_id_fkey";
+            columns: ["folder_card_item_id"];
+            isOneToOne: false;
+            referencedRelation: "knowledge_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "source_files_promoted_item_id_fkey";
+            columns: ["promoted_item_id"];
+            isOneToOne: false;
+            referencedRelation: "knowledge_items";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       sync_status: {
         Row: {
           created_at: string;
@@ -821,6 +1026,7 @@ export type Database = {
           created_at: string;
           id: string;
           is_manual: boolean | null;
+          is_sensitive: boolean;
           name: string;
           usage_count: number | null;
           user_id: string;
@@ -830,6 +1036,7 @@ export type Database = {
           created_at?: string;
           id?: string;
           is_manual?: boolean | null;
+          is_sensitive?: boolean;
           name: string;
           usage_count?: number | null;
           user_id: string;
@@ -839,6 +1046,7 @@ export type Database = {
           created_at?: string;
           id?: string;
           is_manual?: boolean | null;
+          is_sensitive?: boolean;
           name?: string;
           usage_count?: number | null;
           user_id?: string;
@@ -895,12 +1103,16 @@ export type Database = {
           mcp_token_hash: string | null;
           mcp_token_hint: string | null;
           media_max_minutes: number;
+          declarative_plugins: Json;
+          plugins: Json;
           preferred_chat_model: string;
           preferred_fast_model: string;
           subscription_tier: string;
+          task_columns: Json | null;
           theme_pack: string;
           updated_at: string;
           user_id: string;
+          vault_options: Json;
           weekly_digest_day: number;
         };
         Insert: {
@@ -922,12 +1134,16 @@ export type Database = {
           mcp_token_hash?: string | null;
           mcp_token_hint?: string | null;
           media_max_minutes?: number;
+          declarative_plugins?: Json;
+          plugins?: Json;
           preferred_chat_model?: string;
           preferred_fast_model?: string;
           subscription_tier?: string;
+          task_columns?: Json | null;
           theme_pack?: string;
           updated_at?: string;
           user_id: string;
+          vault_options?: Json;
           weekly_digest_day?: number;
         };
         Update: {
@@ -949,12 +1165,16 @@ export type Database = {
           mcp_token_hash?: string | null;
           mcp_token_hint?: string | null;
           media_max_minutes?: number;
+          declarative_plugins?: Json;
+          plugins?: Json;
           preferred_chat_model?: string;
           preferred_fast_model?: string;
           subscription_tier?: string;
+          task_columns?: Json | null;
           theme_pack?: string;
           updated_at?: string;
           user_id?: string;
+          vault_options?: Json;
           weekly_digest_day?: number;
         };
         Relationships: [];
@@ -1107,6 +1327,39 @@ export type Database = {
           tags: string[];
           title: string;
           type: string;
+        }[];
+      };
+      match_source_files: {
+        Args: {
+          filter_embedding_model?: string;
+          filter_folder?: string;
+          filter_source?: string;
+          filter_tier?: number;
+          filter_year?: number;
+          match_count?: number;
+          p_user_id: string;
+          query_embedding?: string;
+          query_text: string;
+          rrf_k?: number;
+        };
+        Returns: {
+          chunk_text: string;
+          combined_score: number;
+          description: string;
+          ext: string;
+          file_id: string;
+          folder_card_item_id: string;
+          kind: string;
+          mtime: string;
+          name: string;
+          online_only: boolean;
+          sensitive: boolean;
+          page_or_timestamp: string;
+          path: string;
+          promoted_item_id: string;
+          size_bytes: number;
+          source: string;
+          tier: number;
         }[];
       };
       release_ingest_jobs: {

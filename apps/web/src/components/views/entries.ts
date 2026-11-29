@@ -108,7 +108,7 @@ export const OBJECT_TYPE_LABEL: Record<DomainType, string> = {
   project: msg("Project"),
   person: msg("Person"),
   organization: msg("Organization"),
-  concept: msg("Concept"),
+  concept: msg("Topic"),
   tool: msg("Tool"),
   asset: msg("Asset"),
   goal: msg("Goal"),

@@ -2,6 +2,7 @@ import { msg, t } from "@/i18n";
 import { z } from "zod";
 import { ApiError, json } from "../api-error";
 import { getItem, updateItem } from "../repo";
+import { reminderToStore } from "../plugins/decisions";
 import { preflight, readJson, route, type DepsProvider } from "../route";
 
 /*
@@ -24,7 +25,8 @@ export function createReminderHandlers(getDeps: DepsProvider) {
       const req = ReminderRequestSchema.parse(await readJson(request));
       const cur = await getItem(auth.client, auth.userId, req.item_id, ["id"] as const);
       if (!cur) throw new ApiError("not_found", t("Entry not found"));
-      const remind_at = req.remind_at === null ? null : new Date(req.remind_at).toISOString();
+      // A decision's review that is done moves on to the next review day.
+      const remind_at = await reminderToStore(auth, req.item_id, req.remind_at === null ? null : new Date(req.remind_at).toISOString());
       await updateItem(auth.client, auth.userId, req.item_id, { remind_at });
       return json({ ok: true, item_id: req.item_id, remind_at });
     }),

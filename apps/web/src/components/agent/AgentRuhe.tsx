@@ -6,7 +6,9 @@ import { intlLocale, t, tn } from "@/i18n";
 import { jobPercent, labelParts, proposalKind, proposalMeta, scheduleLabel, splitFinished, type JobStep, type JobView, type StandingOrderView } from "@/lib/agent-jobs";
 import { useNotes } from "@/lib/notes/store";
 import { useShell } from "@/lib/shell/store";
-import { AGENT_SKILL_INFO, type AgentSkillInfo } from "@/lib/agent-skills";
+import { AGENT_SKILL_INFO, visibleSkills, type AgentSkillInfo } from "@/lib/agent-skills";
+import { usePlugins } from "@/lib/settings/store";
+import { declaredSkillInfos, useDeclarativePlugins } from "@/lib/plugins/declarative";
 import { ORBIT_COMMANDS } from "@/lib/shell/orbit";
 import { ResultList, StaticAnswer, useOpenItem } from "@/components/shell/CopilotLive";
 import { Pictogram } from "@/components/motion/Pictogram";
@@ -228,7 +230,7 @@ function JobDetail({ m, job }: { m: AgentRuheModel; job: JobView }) {
   const results = r?.done?.results ?? [];
   const labels = r?.proposal?.labels ?? [];
   const origin =
-    job.origin === "standing" ? t("by a standing order") : job.origin === "task" ? t("from the board") : job.origin === "presort" ? t("by the presort") : "";
+    job.origin === "standing" || job.origin === "event" ? t("by a standing order") : job.origin === "plugin" ? t("by a plugin") : job.origin === "task" ? t("from the board") : job.origin === "presort" ? t("by the presort") : "";
   return (
     <article className="rz-ag-job" key={job.id}>
       <div className="rz-ag-state" data-state={job.status}>
@@ -360,6 +362,8 @@ function Composer({ m, job }: { m: AgentRuheModel; job: JobView }) {
 }
 
 function Start({ m }: { m: AgentRuheModel }) {
+  const plugins = usePlugins();
+  const declared = useDeclarativePlugins();
   return (
     <div className="rz-ag-start">
       <Pictogram kind="agent" idle className="kx-art-ruhe rz-ag-pic rz-ag-pic--idle" />
@@ -368,13 +372,13 @@ function Start({ m }: { m: AgentRuheModel }) {
         {t("Write it into the Orbit-Bar below or pick a skill. The agent works in the background; finished results wait here and on Today.")}
       </p>
       <ul className="rz-skills">
-        {AGENT_SKILL_INFO.map((sk) => (
+        {[...visibleSkills(plugins.resolved), ...declaredSkillInfos(declared)].map((sk) => (
           <li key={sk.id}>
             <button type="button" className="rz-skill" disabled={m.busy} onClick={() => m.pickSkill(sk)}>
               <Ico name={sk.icon} size={15} />
               <span className="rz-skill-t">
-                <strong>{t(sk.label)}</strong>
-                <span>{t(sk.help)}</span>
+                <strong>{sk.declared ? sk.label : t(sk.label)}</strong>
+                <span>{sk.declared ? sk.help : t(sk.help)}</span>
               </span>
               <kbd className="rz-kbd">{ORBIT_COMMANDS.find((c) => c.id === sk.command)?.cmd}</kbd>
             </button>
@@ -440,7 +444,7 @@ function Orders({ m, formRef }: { m: AgentRuheModel; formRef: RefObject<HTMLInpu
         </button>
       )}
       {m.orders.length === 0 && m.orderText === null && (
-        <p className="rz-ag-note">{t("None yet. Write “Every morning at 6 …” into the Orbit-Bar or use New. A standing order runs daily or weekly.")}</p>
+        <p className="rz-ag-note">{t("None yet. Write “Every morning at 6 …” or “When a receipt arrives, …” into the Orbit-Bar or use New. A standing order runs daily, weekly or on a new entry.")}</p>
       )}
     </Group>
   );

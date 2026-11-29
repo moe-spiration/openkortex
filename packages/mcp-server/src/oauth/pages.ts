@@ -31,8 +31,22 @@ export function renderConsentPage(opts: {
   /** Signed authorization request, echoed back by the form. */
   request: string;
   error?: string;
+  /** Scopes the client asked for (kortex = everything but the twin). */
+  scopes?: readonly string[];
 }): string {
   const host = new URL(opts.redirectUri).host;
+  const asked = new Set(opts.scopes ?? ["kortex"]);
+  const full = asked.has("kortex");
+  const lines = [
+    ...(full || asked.has("read") ? [t("Search and read entries")] : []),
+    ...(!full && !asked.has("read") && asked.has("receipts") ? [t("Search and read receipts and cases only")] : []),
+    ...(full || asked.has("write") ? [t("Save, organize and tag entries"), t("Create and complete tasks")] : []),
+    ...(!full && !asked.has("write") && asked.has("receipts") ? [t("Save receipts and cases")] : []),
+    ...(!full && !asked.has("write") && asked.has("sections") ? [t("Write its own sections in your notes")] : []),
+  ];
+  const twin = asked.has("twin")
+    ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="allow_twin" style="height:auto"> ${esc(t("Also allow your digital twin (profile pages about you)"))}</label>`
+    : "";
   return shell(
     t("Connect Kortex"),
     `<h1>${esc(t("Connect Kortex"))}</h1>
@@ -40,10 +54,11 @@ export function renderConsentPage(opts: {
       client: `<strong>${esc(opts.clientName)}</strong>`,
       host: `<code>${esc(host)}</code>`,
     })}</p>
-<ul><li>${esc(t("Search and read entries"))}</li><li>${esc(t("Save, organize and tag entries"))}</li><li>${esc(t("Create and complete tasks"))}</li></ul>
+<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
 ${opts.error ? `<p class="err" role="alert">${esc(opts.error)}</p>` : ""}
 <form method="post" action="/oauth/authorize" autocomplete="on">
 <input type="hidden" name="request" value="${esc(opts.request)}">
+${twin}
 <label>${esc(t("E-mail"))}<input name="email" type="email" autocomplete="username" required autofocus></label>
 <label>${esc(t("Password"))}<input name="password" type="password" autocomplete="current-password" required></label>
 <div class="row"><button class="primary" type="submit" name="decision" value="approve">${esc(t("Allow"))}</button><button class="ghost" type="submit" name="decision" value="deny" formnovalidate>${esc(t("Deny"))}</button></div>

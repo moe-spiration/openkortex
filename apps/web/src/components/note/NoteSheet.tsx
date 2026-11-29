@@ -7,6 +7,7 @@ import { Star } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { DomainObjectType } from "@kortex/db/domain";
 import { isDossierType } from "@/lib/dossier";
+import { usePluginEnabled } from "@/lib/settings/store";
 import { useDrawerContract } from "@/lib/notes/drawer-contract";
 import { isDomainObjectType } from "@/lib/objects/schema";
 import { DW_HALF, toggleHalf } from "@/lib/notes/drawer-width";
@@ -33,6 +34,9 @@ import { ActionItems } from "./ActionItems";
 import { Backlinks, useBacklinkGroups } from "./Backlinks";
 import { noteCrumbs } from "./crumbs";
 import { DossierPanel } from "./DossierPanel";
+import { TopicPanel } from "./TopicPanel";
+import { ReferencesPanel } from "./ReferencesPanel";
+import { TOPIC_TYPE } from "@kortex/plugins";
 import { ObjectDossier } from "./ObjectDossier";
 import { NoteHeadRuhe } from "./NoteHeadRuhe";
 import { NoteLocBar } from "./NoteLocBar";
@@ -45,6 +49,7 @@ import { ObjectTypeMenu } from "./ObjectTypeMenu";
 import { PropertyPills } from "./PropertyPills";
 import { PromptPanel, SessionPanel, TypedProperties } from "./TypedPanels";
 import { ReminderRadar } from "./ReminderRadar";
+import { FilingNote } from "./FilingNote";
 import { SheetMenu } from "./SheetMenu";
 import { isTextAction } from "@/lib/shell/ai-actions";
 import { CoverDialog, PageIconGlyph } from "./PageLook";
@@ -148,7 +153,13 @@ function Sheet({ item: liveItem, mode, width, setWidth }: SheetProps & { item: K
   const act = useSheetActions({ item, full, width, setWidth, setSrc, setMore, setAiOpen, setRemind, setCoverOpen, ai, setRev });
   // Ruhe: a person, company or project opens as its Akte (ObjectDossier), not as a note page with cover and pills.
   const ruhe = useLook() === "ruhe";
-  const akte = ruhe && isDossierType(item.type);
+  // Living dossiers is a plugin: off, the entry opens as a plain note (its sections stay Markdown).
+  const dossiers = usePluginEnabled("dossiers");
+  const akte = ruhe && dossiers && isDossierType(item.type);
+  // Topic pages is a plugin too: a topic (type concept) shows what it collected and its update.
+  const topics = usePluginEnabled("topics");
+  // References to a connected tool (cases and assets): in the note page and in the Akte alike.
+  const references = item.dbType === "case" || item.dbType === "asset";
 
   return (
     <>
@@ -187,13 +198,23 @@ function Sheet({ item: liveItem, mode, width, setWidth }: SheetProps & { item: K
         ) : src ? (
           <MarkdownSource item={liveItem} />
         ) : akte ? (
-          <ObjectDossier item={item} md={text} groups={groups} objects={objects} full={full} onTitle={act.setTitle} />
+          <ObjectDossier
+            item={item}
+            md={text}
+            groups={groups}
+            objects={objects}
+            full={full}
+            onTitle={act.setTitle}
+            panels={references && <ReferencesPanel item={liveItem} />}
+          />
         ) : (
           <>
             <SheetCover item={item} open={coverOpen} act={act} />
             <div className="kx-dr-in fs-ed-in">
               <SheetHead item={item} full={full} more={more} remind={remind} tagIdea={tagIdea} objects={objects} people={people} act={act} />
-              {isDossierType(item.type) && <DossierPanel title={item.title} md={text} groups={groups} />}
+              {dossiers && isDossierType(item.type) && <DossierPanel title={item.title} md={text} groups={groups} />}
+              {topics && item.dbType === TOPIC_TYPE && <TopicPanel item={liveItem} md={text} />}
+              {references && <ReferencesPanel item={liveItem} />}
               {item.dbType === "prompt" && <PromptPanel item={liveItem} />}
               {item.dbType === "session" && <SessionPanel item={liveItem} />}
 
@@ -714,6 +735,8 @@ const SheetFooter = memo(function SheetFooter({ item, groups, act }: { item: Kno
           </Link>
         </div>
       )}
+
+      <FilingNote item={item} />
 
       <Backlinks groups={groups} />
 

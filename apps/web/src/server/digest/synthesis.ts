@@ -3,7 +3,8 @@ import { intlLocale, t, tx } from "@/i18n";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { modelFor, modelIdFor, type ModelRouter } from "@kortex/ai-core";
-import type { KortexClient } from "@kortex/db";
+import { isSensitive, loadSensitiveSets, type KortexClient } from "@kortex/db";
+import { inTwinFolder } from "@kortex/plugins";
 import type { AuthContext } from "../auth";
 import type { ServerDeps } from "../deps";
 import { ensureFolderPath, insertItem, mergeJson, updateItem } from "../repo";
@@ -637,7 +638,7 @@ export async function loadSynthesisInput(
 ): Promise<SynthesisInput> {
   const prevMonth = period.kind === "monthly" ? monthlyPeriod(new Date(period.start)).key : null;
   const remindEnd = new Date(Date.parse(period.end) + 7 * 86_400_000).toISOString();
-  const [items, created, completed, open, weekly, focus, reminders, previous] = await Promise.all([
+  const [items, created, completed, open, weekly, focus, reminders, previous, sensitive] = await Promise.all([
     c
       .from("knowledge_items")
       .select(ITEM_COLS)
@@ -681,13 +682,15 @@ export async function loadSynthesisInput(
     findItem(c, userId, FOCUS_PROFILE_FOLDER, FOCUS_PROFILE_SLUG),
     c
       .from("knowledge_items")
-      .select("title,remind_at")
+      .select("title,remind_at,folder_path,tags")
       .eq("user_id", userId)
       .gte("remind_at", period.start)
       .lt("remind_at", remindEnd)
       .order("remind_at", { ascending: true })
       .limit(20),
     prevMonth ? findItem(c, userId, MONTHLY_SYNTHESIS_FOLDER, prevMonth) : Promise.resolve(null),
+    // Fail closed: without the sets the synthesis fails and is retried later.
+    loadSensitiveSets(c, userId),
   ]);
   for (const r of [items, created, completed, open, weekly, reminders])
     if (r.error) throw new Error(`load synthesis input: ${r.error.message}`);
@@ -700,8 +703,9 @@ export async function loadSynthesisInput(
     const end = (m as { period_end?: unknown } | null)?.period_end;
     return typeof end === "string" && end > period.start && end <= period.end;
   };
+  // Sensitive folders and tags never reach the model; twin pages are derived, not new knowledge.
   const kept = ((items.data ?? []) as SynthesisItem[]).filter(
-    (i) => !(i.folder_path === FOCUS_PROFILE_FOLDER && i.slug === FOCUS_PROFILE_SLUG),
+    (i) => !(i.folder_path === FOCUS_PROFILE_FOLDER && i.slug === FOCUS_PROFILE_SLUG) && !isSensitive(i, sensitive) && !inTwinFolder(i.folder_path),
   );
   return {
     period,
@@ -716,8 +720,10 @@ export async function loadSynthesisInput(
       .map((d) => ({ title: d.title, content_md: d.content_md ?? "" })),
     previousFocus: focus?.content_md ?? null,
     reminders: (
-      (reminders.data ?? []) as Array<{ title: string; remind_at: string | null }>
-    ).filter((r): r is { title: string; remind_at: string } => !!r.remind_at),
+      (reminders.data ?? []) as Array<{ title: string; remind_at: string | null; folder_path?: string | null; tags?: string[] | null }>
+    )
+      .filter((r) => !!r.remind_at && !isSensitive(r, sensitive))
+      .map((r) => ({ title: r.title, remind_at: r.remind_at! })),
     previousMonth: previous?.content_md ?? null,
     areas: period.kind === "weekly" ? topAreas(kept) : [],
   };

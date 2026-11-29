@@ -16,7 +16,7 @@ export const NOTE_TYPES: Record<ItemType, NoteTypeMeta> = {
   person: { get label() { return t("Person"); }, icon: "o-person", tone: "auto" },
   project: { get label() { return t("Project"); }, icon: "o-project", tone: "ai" },
   organization: { get label() { return t("Organization"); }, icon: "o-organization", tone: "auto" },
-  concept: { get label() { return t("Concept"); }, icon: "o-concept", tone: "strategy" },
+  concept: { get label() { return t("Topic"); }, icon: "o-concept", tone: "strategy" },
   tool: { get label() { return t("Tool"); }, icon: "o-tool", tone: "checkin" },
   asset: { get label() { return t("Asset"); }, icon: "o-asset", tone: "food" },
   goal: { get label() { return t("Goal"); }, icon: "o-goal", tone: "health" },

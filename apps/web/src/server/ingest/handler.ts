@@ -14,6 +14,7 @@ import {
 } from "./contract";
 import { assertConnectorEnabled } from "../settings/connectors";
 import { acceptIngest } from "./service";
+import { retryIngest } from "./retry";
 import { placementDecision, placementOf, thresholdOf } from "@/lib/placement";
 
 const str = (v: FormDataEntryValue | null) =>
@@ -54,6 +55,9 @@ async function parseMultipart(request: Request): Promise<FileIngestRequest> {
     tags,
     title: str(form.get("title")),
     note: str(form.get("note")),
+    // Purchase photo (Android "Purchase", web): read as a receipt; `purchase=1` also makes the asset.
+    ...(str(form.get("type_hint")) === "receipt" || str(form.get("purchase")) === "1" ? { type_hint: "receipt" as const } : {}),
+    ...(str(form.get("purchase")) === "1" ? { purchase: true } : {}),
   };
 }
 
@@ -117,6 +121,20 @@ export function createIngestHandlers(getDeps: DepsProvider) {
       return json(await acceptIngest(deps, auth, req));
     }),
 
+    OPTIONS: preflight(getDeps),
+  };
+}
+
+/** "Retry processing" (POST /api/ingest/retry { item_id }). */
+export function createRetryHandlers(getDeps: DepsProvider) {
+  return {
+    POST: route(getDeps, async ({ request, auth, deps }) => {
+      await enforceLimits({ auth, deps }, "ingest");
+      const body = (await readJson(request)) as { item_id?: unknown } | null;
+      const itemId = typeof body?.item_id === "string" ? body.item_id : "";
+      if (!/^[0-9a-f-]{36}$/i.test(itemId)) throw badRequest(t("item_id: invalid UUID"));
+      return json({ ok: true, ...(await retryIngest(deps, auth, itemId)) });
+    }),
     OPTIONS: preflight(getDeps),
   };
 }

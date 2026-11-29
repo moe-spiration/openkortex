@@ -1,3 +1,4 @@
+import { BrainError } from "./util";
 import type { FolderCount } from "./agents-guide";
 import type {
   ActionItemStatus,
@@ -53,6 +54,38 @@ export interface BrainTask {
   external_ref: string | null;
   created_at: string;
   completed_at: string | null;
+}
+
+/** File memory search (kortex.source_files: files of the user's PC source folders). */
+export interface FileSearchParams {
+  query: string;
+  embedding: number[] | null;
+  embeddingModel: string | null;
+  /** Source id, e.g. "onedrive". */
+  source?: string;
+  /** Year of the file's date (mtime). */
+  year?: number;
+  /** At least this tier: 2 = full text indexed, 3 = also evaluated. */
+  tier?: number;
+  limit: number;
+}
+
+/** A file hit: where it lies (source ref) and what Kortex knows of it. Never a sensitive one. */
+export interface FileHit {
+  file_id: string;
+  /** `onedrive:Dokumente/Police.pdf`: the file stays there; read it from the user's folder. */
+  ref: string;
+  name: string;
+  ext: string;
+  kind: string | null;
+  description: string | null;
+  size_bytes: number;
+  mtime: string | null;
+  tier: number;
+  online_only: boolean;
+  /** The entry this file became (read it with brain_get_item), else null. */
+  entry_id: string | null;
+  snippet: string;
 }
 
 export interface SearchParams {
@@ -136,6 +169,22 @@ export interface SaveResult {
   duplicate: { reason: DuplicateReason } | null;
 }
 
+/**
+ * A duplicate the caller may not touch (MCP scopes): nothing is merged or created, and the answer
+ * names no field of the existing item.
+ */
+export class DuplicateRefusedError extends BrainError {
+  constructor() {
+    super("An item like this already exists in the brain; this token may not change it.");
+    this.name = "DuplicateRefusedError";
+  }
+}
+
+export interface SaveOptions {
+  /** Called on a duplicate hit before merging; false = do not merge, throw DuplicateRefusedError. */
+  mayMerge?: (hit: { type: string; folder_path: string | null }) => boolean;
+}
+
 export interface NewTask {
   title: string;
   priority: Priority;
@@ -178,7 +227,7 @@ export interface BrainRepository {
    * Creates the item unless it already exists (URL, external id, content hash, object title; see
    * @kortex/db dedup.ts): then the input is merged into the existing item (adds, never overwrites).
    */
-  saveItem(input: NewItem): Promise<SaveResult>;
+  saveItem(input: NewItem, opts?: SaveOptions): Promise<SaveResult>;
   /** Applies a patch (creating the target folder if needed). Null when the item does not exist. */
   updateItem(id: string, patch: ItemPatch): Promise<BrainItem | null>;
   /** Union of the existing and the given (already normalised) tags. Null when the item does not exist. */
@@ -200,8 +249,30 @@ export interface BrainRepository {
    * the agents guide's folder index. Optional: without it the guide has no index.
    */
   folderIndex?(): Promise<FolderCount[]>;
+  /**
+   * The user's plugin state (user_settings.plugins, packages/plugins). Optional; {} when the
+   * column or row is missing, so the guide lists the defaults.
+   */
+  pluginsState?(): Promise<unknown>;
+  /** File memory hits (plugin file-memory). Optional; a database without the index returns []. */
+  searchFiles?(params: FileSearchParams): Promise<FileHit[]>;
   /** The daily note of a date (type daily_note, slug = YYYY-MM-DD), or null. */
   findDailyNote?(date: string): Promise<BrainItem | null>;
+  /**
+   * Non-archived items, newest change first: of one folder (exact path), of one type and/or changed
+   * since an instant. Optional; the views (today.md, topics.md, twin.md) need it.
+   */
+  listItems?(filter: ListFilter): Promise<BrainItem[]>;
+  /** The payload of one kortex.user_insights row (derived state such as the twin's hints), or null. */
+  insight?(kind: string, key: string): Promise<unknown>;
+}
+
+export interface ListFilter {
+  folderPath?: string;
+  type?: KnowledgeItemType;
+  /** ISO instant: only items changed at or after it. */
+  since?: string;
+  limit: number;
 }
 
 /** Dedup candidate of an MCP save (@kortex/db dedup.ts). */

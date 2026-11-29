@@ -299,6 +299,9 @@
   [data-look="ruhe"] .rz-ib-bar { display: block; height: 3px; border-radius: 2px; background: var(--lum-4); overflow: hidden; }
   [data-look="ruhe"] .rz-ib-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--t3); transition: width var(--d4) var(--eo); }
   [data-look="ruhe"] .rz-ib-jobacts { display: inline-flex; gap: 2px; }
+  /* Failed processing: a quiet red label instead of the bar; the reason sits in the row's sub line. */
+  [data-look="ruhe"] .rz-ib-failed { color: var(--crit-ink, var(--status-urgent-text)); font-size: var(--rz-fs-meta); white-space: nowrap; }
+  [data-look="ruhe"] .rz-ib-job.is-failed .rz-ib-sub { color: var(--t3); }
 
   [data-look="ruhe"] .rz-ib-detail { padding-top: 26px; }
   [data-look="ruhe"] .rz-ib-hero { margin: -26px -28px 22px; height: 200px; overflow: hidden; }

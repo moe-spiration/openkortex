@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { providerKeys } from "@kortex/ai-core";
+import { parseSourceRoots } from "@kortex/db";
 import { isUuid } from "./paths";
 import type { LocalDeleteMode } from "./engine";
 
@@ -25,6 +26,50 @@ export interface DaemonConfig {
   logLevel: "debug" | "info" | "warn" | "error";
   ingest: IngestConfig;
   dropzone: DropzoneConfig;
+  originals: OriginalsConfig;
+  files: FileMemoryConfig;
+}
+
+/** The file memory (file-memory/scanner.ts): indexes the KORTEX_SOURCES folders read-only. */
+export interface FileMemoryConfig {
+  /** KORTEX_SYNC_FILES=0 turns it off (it also needs the plugins file-memory and local-folders). */
+  enabled: boolean;
+  /** Minutes between passes (KORTEX_SYNC_FILES_MINUTES, default 30, at least 5). */
+  intervalMs: number;
+}
+
+/** KORTEX_SYNC_FILES (default on), KORTEX_SYNC_FILES_MINUTES (default 30). */
+export function readFileMemoryConfig(env: NodeJS.ProcessEnv = process.env): FileMemoryConfig {
+  const off = ["0", "false", "off"].includes((env.KORTEX_SYNC_FILES ?? "").trim().toLowerCase());
+  const minutes = Number(env.KORTEX_SYNC_FILES_MINUTES ?? 30);
+  return { enabled: !off, intervalMs: (Number.isFinite(minutes) && minutes >= 5 ? minutes : 30) * 60_000 };
+}
+
+export interface OriginalsConfig {
+  /** md-sync carries originals into the folder (originals.ts). KORTEX_SYNC_ORIGINALS=0 turns it off. */
+  enabled: boolean;
+  /** Storage originals of entries younger than this are fetched automatically (older: cleanup helper). */
+  autoFetchDays: number;
+  /**
+   * Connected source folders of this PC for source-relative references (`onedrive:...`):
+   * KORTEX_SOURCES="onedrive=C:\Users\me\OneDrive;nas=\\nas\share". `vault` is always the vault.
+   */
+  sources: Record<string, string>;
+  /** Entries of KORTEX_SOURCES that could not be read (logged at start). */
+  invalidSources: string[];
+}
+
+/** KORTEX_SYNC_ORIGINALS (default on), KORTEX_SYNC_ORIGINALS_DAYS (default 30), KORTEX_SOURCES. */
+export function readOriginalsConfig(env: NodeJS.ProcessEnv = process.env): OriginalsConfig {
+  const off = ["0", "false", "off"].includes((env.KORTEX_SYNC_ORIGINALS ?? "").trim().toLowerCase());
+  const days = Number(env.KORTEX_SYNC_ORIGINALS_DAYS ?? 30);
+  const { roots, invalid } = parseSourceRoots(env.KORTEX_SOURCES);
+  return {
+    enabled: !off,
+    autoFetchDays: Number.isFinite(days) && days >= 0 ? days : 30,
+    sources: roots,
+    invalidSources: invalid,
+  };
 }
 
 export interface DropzoneConfig {
@@ -182,5 +227,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
         ? { ...readIngestConfig(env), enabled: false, disabledReason: "token mode (desktop sidecar)" }
         : readIngestConfig(env),
     dropzone: readDropzoneConfig(env),
+    originals: readOriginalsConfig(env),
+    files: readFileMemoryConfig(env),
   };
 }

@@ -2,8 +2,15 @@ type Env = Record<string, string | undefined>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const SCOPES = ["kortex", "offline_access"] as const;
+/**
+ * "kortex" is the scope of every token issued before MCP scopes existed: every scope except twin
+ * (../scopes.ts). A client may ask for the fine scopes instead; twin is only granted when the user
+ * ticks it on the consent page.
+ */
+export const SCOPES = ["kortex", "offline_access", "read", "write", "sections", "receipts", "twin"] as const;
 export const DEFAULT_SCOPE = "kortex offline_access";
+/** The scopes that say what the token may do (everything but offline_access). */
+export const CONTENT_SCOPES = ["kortex", "read", "write", "sections", "receipts", "twin"] as const;
 
 /** The hosted Claude apps (web, desktop, mobile) use these callbacks; claude.com is announced as the future one. */
 export const CLAUDE_CALLBACKS = [

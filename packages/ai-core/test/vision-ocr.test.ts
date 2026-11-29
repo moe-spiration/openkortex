@@ -85,6 +85,24 @@ describe("vision-ocr adapter", () => {
     ).rejects.toBeInstanceOf(ExtractionError);
   });
 
+  it("keeps the image without description on the last attempt instead of failing", async () => {
+    const storage = createMemoryStorageGateway();
+    const adapter = createVisionOcrAdapter({ storage, models: staticRouter({ vision: failingModel() }) });
+    const out = await adapter.extract({
+      userId: USER_ID,
+      itemId: ITEM_ID,
+      fileBuffer: PNG_1PX,
+      mimeType: "image/png",
+      fileName: "Screenshot_20261127-182425.png",
+      lastAttempt: true,
+    });
+    expect(out.type).toBe("image");
+    expect(out.titleHint).toBe("Screenshot 20261127 182425");
+    expect(out.file).toMatchObject({ bucket: "kortex-media", path: `${USER_ID}/${ITEM_ID}.png` });
+    expect(typeof out.metadata?.vision_error).toBe("string");
+    expect([...storage.files.keys()]).toEqual([`kortex-media/${USER_ID}/${ITEM_ID}.png`]);
+  });
+
   it("ignores non-images", () => {
     const adapter = createVisionOcrAdapter({
       storage: createMemoryStorageGateway(),

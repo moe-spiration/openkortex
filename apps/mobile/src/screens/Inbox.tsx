@@ -48,7 +48,9 @@ function InboxVivid() {
   const act = useEntryActions();
   const live = d.auth === "live";
 
-  const card = (key: string, img: Parameters<typeof Photo>[0]["source"], title: string, step: string, pct: number, done: boolean) => (
+  const retry = (id: string, title: string) =>
+    void d.retryJob(id).then((err) => a.say(err ? t("“{title}” could not be queued again: {error}", { title, error: err }) : t("“{title}” is being processed again", { title })));
+  const card = (key: string, img: Parameters<typeof Photo>[0]["source"], title: string, step: string, pct: number, done: boolean, failed = false) => (
     <View key={key} style={[{ flexDirection: "row", alignItems: "center", gap: 12, padding: 10 }, rowSurface(th)]}>
       <View style={{ width: 52, height: 52, borderRadius: RADIUS.lg, overflow: "hidden" }}>
         <Photo source={img} />
@@ -57,8 +59,19 @@ function InboxVivid() {
         <T size={14} lh={20} weight={500} numberOfLines={1}>
           {title}
         </T>
-        <Help numberOfLines={1}>{step}</Help>
-        <Progress pct={pct} color={done ? th.accentCheckin : th.textSecondary} />
+        <Help numberOfLines={failed ? 2 : 1}>{step}</Help>
+        {failed ? (
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            <Btn variant="secondary" sm onPress={() => retry(key, title)}>
+              {t("Retry")}
+            </Btn>
+            <Btn variant="ghost" sm onPress={() => act.remove([key])}>
+              {t("Delete")}
+            </Btn>
+          </View>
+        ) : (
+          <Progress pct={pct} color={done ? th.accentCheckin : th.textSecondary} />
+        )}
       </View>
     </View>
   );
@@ -70,13 +83,13 @@ function InboxVivid() {
           {t("Inbox")}
         </T>
         <Pill sm nodot>
-          {t("{n} active", { n: live ? d.jobs.length + a.caps.length : a.activeCount })}
+          {t("{n} active", { n: live ? d.jobs.filter((j) => !j.failed).length + a.caps.length : a.activeCount })}
         </Pill>
       </View>
       <View style={{ gap: 10 }}>
         {a.caps.map((c, i) => card(`c${i}`, c.img, c.title, c.step, 18, false))}
         {live
-          ? d.jobs.map((j) => card(j.id, j.img, j.title, j.step, j.pct, false))
+          ? d.jobs.map((j) => card(j.id, j.img, j.title, j.step, j.pct, false, j.failed))
           : INBOX_JOBS.map((j, i) => {
               const v = a.inboxP[i] ?? 0;
               return card(j.title, j.img, j.title, j.steps[v >= 100 ? 2 : v > 50 ? 1 : 0]!, v, v >= 100);

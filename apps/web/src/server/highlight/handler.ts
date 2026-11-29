@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
 import { z } from "zod";
+import { refreshHighlightSection } from "@kortex/db";
 import { ApiError, json } from "../api-error";
 import { preflight, readJson, route, type DepsProvider } from "../route";
 
@@ -23,9 +24,11 @@ export function createHighlightHandlers(getDeps: DepsProvider) {
         .delete()
         .eq("id", req.highlight_id)
         .eq("user_id", auth.userId)
-        .select("id");
+        .select("id,item_id");
       if (error) throw new ApiError("server_error", `delete highlight: ${error.message}`, { cause: error });
       if (!data?.length) throw new ApiError("not_found", t("Highlight not found"));
+      const itemId = (data[0] as { item_id?: string }).item_id;
+      if (itemId) await refreshHighlightSection(auth.client, auth.userId, itemId).catch(() => false);
       return json({ ok: true, highlight_id: req.highlight_id, deleted: true });
     }),
     OPTIONS: preflight(getDeps),

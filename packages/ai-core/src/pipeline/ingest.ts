@@ -398,6 +398,8 @@ export async function ingest(
       ...(resolution.directType ? { retyped_from: payload.type } : {}),
       ...(resolution.reason && itemType !== payload.type ? { retyped_by: resolution.reason } : {}),
       ...(enrichment.keyPoints.length > 0 ? { key_points: enrichment.keyPoints } : {}),
+      // Dropzone filing assistant: name parts from the same organizer call (@kortex/db filing.ts).
+      ...(enrichment.filing ? { filing_hint: enrichment.filing } : {}),
       ...(input.summaryLevel ? { summary_level: input.summaryLevel } : {}),
       cover_candidates: undefined,
       ...(coverMeta ? { cover: coverMeta } : {}),

@@ -77,7 +77,8 @@ Creates or reuses a bookmark item for the URL and adds the highlight to it.
 ## File upload
 
 `multipart/form-data` with a `file` (PDF, EPUB, images, audio; up to 50 MB) and optional `folder_path`, `tags`
-(comma list or repeated), `title` and `note`.
+(comma list or repeated), `title` and `note`. For an image, `type_hint=receipt` reads it as a receipt, and
+`purchase=1` also creates an asset from it once it is read (see [Possessions](../user/possessions.md)).
 
 ```bash
 curl -H "Authorization: Bearer $KORTEX_TOKEN" \

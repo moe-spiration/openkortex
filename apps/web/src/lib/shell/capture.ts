@@ -144,7 +144,7 @@ export function useCapture() {
           }
           const title = file.name.replace(/\.(md|markdown|txt)$/i, "");
           void follow(id, () => ingest(textRequest(text, { title })));
-        } else void follow(id, () => uploadFile(file));
+        } else void follow(id, () => uploadFile(file, input.purchase ? { purchase: true } : {}));
         showToast(t("In the Inbox: {name}", { name: shorten(file.name, 40) }));
         return id;
       }

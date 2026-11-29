@@ -59,10 +59,15 @@ export const ingest = (req: IngestRequest) => post<IngestSuccess>("/api/ingest",
 /** POST /api/ingest as multipart (PDF, EPUB, images up to 50 MB). */
 export function uploadFile(
   file: File,
-  options: { folderPath?: string; tags?: string[]; title?: string; note?: string } = {},
+  options: { folderPath?: string; tags?: string[]; title?: string; note?: string; purchase?: boolean } = {},
 ) {
   const form = new FormData();
   form.append("file", file);
+  // Purchase photo: read as a receipt; the possessions plugin then makes the asset (same as Android).
+  if (options.purchase) {
+    form.append("type_hint", "receipt");
+    form.append("purchase", "1");
+  }
   if (options.folderPath) form.append("folder_path", options.folderPath);
   if (options.tags?.length) form.append("tags", options.tags.join(","));
   if (options.title) form.append("title", options.title);
@@ -87,6 +92,10 @@ export const agentRun = <T extends AgentRequest>(req: T) =>
 /** GET /api/search — hybrid search (vector + full text) over the signed-in user's vault. */
 export const searchVault = (q: string, opts: { limit?: number; signal?: AbortSignal } = {}) =>
   call<SearchResponse>(`/api/search?q=${encodeURIComponent(q)}&limit=${opts.limit ?? 8}`, { method: "GET", signal: opts.signal });
+
+/** POST /api/files — a file of the file memory becomes an entry (opened, pinned); returns its id. */
+export const promoteFile = (fileId: string, reason: "opened" | "pinned" = "opened") =>
+  post<{ ok: true; item_id: string; created: boolean }>("/api/files", { op: "promote", file_id: fileId, reason });
 
 /** POST /api/digest — weekly digests (saved to 90_Digests unless save: false). */
 export const generateDigest = (req: Partial<DigestRequest> = {}) =>

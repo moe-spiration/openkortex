@@ -23,11 +23,13 @@ import { typeIconName } from "./typeIcon";
 
 /** Fields shown as their own control, not in the field list. */
 const OWN = new Set(["status", "rating"]);
+/** Fields Kortex keeps for itself (the topic page's linked entries), not properties to show. */
+const HIDDEN = new Set(["topic"]);
 
 /** True when the panel has anything to show for this type / metadata. */
 export function hasProperties(type: string | undefined, meta: Record<string, unknown> | undefined): boolean {
   if (!type) return false;
-  return typeStatuses(type).length > 0 || metadataFields(type).some((f) => meta?.[f] != null && f !== "rating") || "rating" in (typeDefinition(type)?.metadata?.shape ?? {});
+  return typeStatuses(type).length > 0 || metadataFields(type).some((f) => meta?.[f] != null && f !== "rating" && !HIDDEN.has(f)) || "rating" in (typeDefinition(type)?.metadata?.shape ?? {});
 }
 
 export function Properties({ id, type, meta }: { id: string; type: string; meta: Record<string, unknown> }) {
@@ -38,7 +40,7 @@ export function Properties({ id, type, meta }: { id: string; type: string; meta:
   const ratable = "rating" in (typeDefinition(type)?.metadata?.shape ?? {});
   const status = typeof meta.status === "string" ? meta.status : null;
   const rating = typeof meta.rating === "number" ? meta.rating : null;
-  const fields = metadataFields(type).filter((f) => !OWN.has(f) && meta[f] != null && metaValue(meta[f]) !== "");
+  const fields = metadataFields(type).filter((f) => !OWN.has(f) && !HIDDEN.has(f) && meta[f] != null && metaValue(meta[f]) !== "");
   const set = (patch: Record<string, unknown>, ok: string) => void d.patchMeta(id, patch).then((err) => a.say(err ?? ok));
 
   return (
@@ -146,7 +148,7 @@ export function PropertiesRuhe({ base, id, type, meta }: { base: PropRow[]; id?:
   const ratable = !!id && !!type && "rating" in (typeDefinition(type)?.metadata?.shape ?? {});
   const status = typeof m.status === "string" ? m.status : null;
   const rating = typeof m.rating === "number" ? m.rating : null;
-  const fields = type ? metadataFields(type).filter((f) => !OWN.has(f) && m[f] != null && metaValue(m[f]) !== "") : [];
+  const fields = type ? metadataFields(type).filter((f) => !OWN.has(f) && !HIDDEN.has(f) && m[f] != null && metaValue(m[f]) !== "") : [];
   const energy = typeof m.energy === "number" ? m.energy : null;
   const set = (patch: Record<string, unknown>, ok: string) => id && void d.patchMeta(id, patch).then((err) => a.say(err ?? ok));
   const rows: PropRow[] = [

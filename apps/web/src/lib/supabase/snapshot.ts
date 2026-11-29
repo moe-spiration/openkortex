@@ -204,7 +204,7 @@ export async function loadSnapshot(
     objects,
     recentNoteIds: rows.slice(0, 4).map((r) => r.id),
     inboxActive: rows
-      .filter((r) => r.status === "inbox" || r.status === "processing")
+      .filter((r) => r.status === "inbox" || r.status === "processing" || r.status === "error")
       .map(toInboxJob),
     dailyNoteId: daily?.id ?? null,
     tasks: actions.map((a) =>

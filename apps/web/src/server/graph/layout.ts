@@ -16,6 +16,18 @@ export interface LayoutOptions {
 
 const DOMAIN_SECTOR: Record<string, number> = { ai: 0, auto: 1, health: 2, food: 3, finance: 4, strategy: 5 };
 
+/** Moves the graph so that the hub nodes (the twin's pages) sit around the origin. No hubs: unchanged. */
+export function centerOnHubs(graph: Pick<GraphData, "nodes">): void {
+  const hubs = graph.nodes.filter((n) => n.hub);
+  if (!hubs.length) return;
+  const cx = hubs.reduce((s, n) => s + n.x, 0) / hubs.length;
+  const cy = hubs.reduce((s, n) => s + n.y, 0) / hubs.length;
+  for (const n of graph.nodes) {
+    n.x = Math.round((n.x - cx) * 10) / 10;
+    n.y = Math.round((n.y - cy) * 10) / 10;
+  }
+}
+
 /** Writes x / y into the nodes of `graph` (world units, origin near the centre of mass). */
 export function layoutGraph(graph: Pick<GraphData, "nodes" | "edges">, opts: LayoutOptions = {}): void {
   const { nodes, edges } = graph;

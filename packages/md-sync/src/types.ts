@@ -30,6 +30,10 @@ export const ITEM_COLUMNS = [
 /** `remind_at` is optional so rows from before the column existed still type-check. */
 export type SyncItem = Omit<Pick<KnowledgeItem, (typeof ITEM_COLUMNS)[number]>, "remind_at"> & {
   remind_at?: string | null;
+  /** Storage columns: not synced into the file, read by the original keeper (originals.ts). */
+  file_storage_path?: string | null;
+  file_mime_type?: string | null;
+  file_size_bytes?: number | null;
 };
 
 /** What the daemon writes for an item. `user_id` and `updated_at` are set by the store / DB trigger. */

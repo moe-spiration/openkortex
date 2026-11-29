@@ -1,5 +1,6 @@
 "use client";
 
+import { SensitiveTagButton, useSensitive } from "./SensitiveToggle";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ChevronDown, Hash, Search } from "lucide-react";
@@ -42,6 +43,7 @@ export function HashtagsView({
 }) {
   const { drawer } = useShell();
   const { density, setDensity } = useDensity(collectionScope("hashtags"), { drawerOpen: drawer.id !== null });
+  const sensitive = useSensitive();
   const [q, setQ] = useState("");
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const shown = useMemo(() => filterTags(groups, q), [groups, q]);
@@ -116,6 +118,7 @@ export function HashtagsView({
                     <span className="kc-t3">#</span>
                     {g.tag}
                   </Link>
+                  <SensitiveTagButton tag={g.tag} sets={sensitive.sets} mark={sensitive.mark} />
                 </span>
                 <span className="kc-num" role="cell" style={{ textAlign: "right" }}>
                   {g.count}

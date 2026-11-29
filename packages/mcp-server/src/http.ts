@@ -8,7 +8,9 @@ import { createRateLimiter, silentLogger, type Logger } from "./oauth/ops";
 import type { AuthInfo, OAuthProvider, Reply } from "./oauth/provider";
 import { localeOfAcceptLanguage, runWithLocale } from "./i18n";
 import { createMcpServer } from "./server";
+import { LEGACY_SCOPES, scopesFromToken, type McpScope } from "./scopes";
 import type { ToolContext } from "./tools";
+import type { PersonalTokenLookup } from "./oauth/personal";
 
 export const MIN_TOKEN_LENGTH = 16;
 const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -54,6 +56,23 @@ export interface HttpOptions extends Partial<ToolContext> {
   corsOrigins?: string[];
   /** Calls per minute and user (default 240) and per IP before authentication (default 600). */
   rateLimits?: { perUser?: number; perIp?: number };
+  /** Personal API tokens (kx_...) with MCP scopes (oauth/personal.ts); missing = not accepted. */
+  personalToken?: PersonalTokenLookup;
+}
+
+/**
+ * MCP scopes of an authenticated caller. OAuth and personal tokens carry their own; the static
+ * bearer token and Supabase user tokens predate scopes and keep every scope except twin (undefined).
+ */
+export function callerScopes(auth: AuthInfo): ReadonlySet<McpScope> | undefined {
+  if (auth.kind === "personal") return scopesFromToken(auth.scopes);
+  if (auth.kind === "oauth") {
+    // A grant without any content scope (only offline_access, or an empty claim) predates scopes or
+    // came from a client that asked for nothing in particular: it keeps the legacy set, never the twin.
+    const own = scopesFromToken(auth.scopes);
+    return own.size ? own : new Set(LEGACY_SCOPES);
+  }
+  return undefined;
 }
 
 export interface RunningHttpServer {
@@ -177,6 +196,7 @@ export async function startHttpServer(opts: HttpOptions): Promise<RunningHttpSer
     oauth,
     staticToken: opts.bearerToken,
     staticUserId: opts.staticUserId ?? "static",
+    ...(opts.personalToken ? { personalToken: opts.personalToken } : {}),
   });
   const ipLimit = createRateLimiter({ limit: opts.rateLimits?.perIp ?? 600, windowMs: 60_000 });
   const userLimit = createRateLimiter({ limit: opts.rateLimits?.perUser ?? 240, windowMs: 60_000 });
@@ -247,7 +267,7 @@ export async function startHttpServer(opts: HttpOptions): Promise<RunningHttpSer
       });
     }
     const header = req.headers.authorization;
-    const auth = authenticate(header);
+    const auth = await authenticate(header);
     if (!auth) {
       return json(res, 401, { error: "Unauthorized" }, { "WWW-Authenticate": challenge(!!header) });
     }
@@ -266,7 +286,8 @@ export async function startHttpServer(opts: HttpOptions): Promise<RunningHttpSer
     }
 
     const body = parseJson(await readBody(req, MAX_MCP_BODY_BYTES));
-    const ctx = await resolveContext(auth);
+    const scopes = callerScopes(auth);
+    const ctx = { ...(await resolveContext(auth)), ...(scopes ? { scopes } : {}) };
     const mcp = createMcpServer(ctx);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

@@ -12,6 +12,10 @@ import type { AuthContext } from "../auth";
 import type { Logger } from "../deps";
 import { getItem } from "../repo";
 import { LINKED_MAX_ITEMS, extractLinkedTitles } from "../../lib/shell/linked-context";
+import { sensitiveIds } from "../sensitive";
+import { TWIN_PLUGIN, inTwinFolder } from "@kortex/plugins";
+import { pluginsFor } from "../plugins/state";
+import { fileContextText, fileIdOfSource, fileSourceId, searchSourceFiles } from "../files/service";
 import type { ChatRequest } from "./contract";
 import { parseTypedFilter, type TypedFilter } from "./typed-filter";
 
@@ -268,8 +272,36 @@ export async function filteredSources(
   });
 }
 
-/** Retrieves context for the three copilot modes. */
+/**
+ * Retrieves context for the three copilot modes. Entries in a sensitive folder or with a sensitive
+ * tag never reach the model (server/sensitive.ts).
+ */
 export async function retrieveSources(
+  ctx: AuthContext,
+  req: ChatRequest,
+  query: string,
+  models: ModelRouter,
+  log: Logger,
+): Promise<ContextSource[]> {
+  const sources = await retrieveAll(ctx, req, query, models, log);
+  // Fail closed: when the sensitive marks cannot be read, the answer gets no vault sources at all.
+  // File sources (`file:<id>`) are not entries: sensitive files are already left out by fileSources.
+  const hidden = await sensitiveIds(ctx, sources.map((s) => s.item_id).filter((id) => !fileIdOfSource(id))).catch((e: unknown) => {
+    log.error("chat: sensitive check failed, answering without sources", e);
+    return null;
+  });
+  if (!hidden) return [];
+  const shown = hidden.size ? sources.filter((s) => !hidden.has(s.item_id)) : sources;
+  // Twin pages feed the copilot only while the twin is on; off they are stale notes, not current knowledge.
+  if (!shown.some((s) => inTwinFolder(s.folder_path))) return shown;
+  const twinOn = await pluginsFor(ctx)
+    .then((p) => p.enabled(TWIN_PLUGIN))
+    .catch(() => false);
+  // The note the user is asking about stays, even when it is a twin page.
+  return twinOn ? shown : shown.filter((s) => !inTwinFolder(s.folder_path) || s.item_id === req.item_id);
+}
+
+async function retrieveAll(
   ctx: AuthContext,
   req: ChatRequest,
   query: string,
@@ -307,14 +339,42 @@ export async function retrieveSources(
     return hits.length > 0 ? hits : clusterFallback(ctx, req.cluster, req.match_count);
   }
 
-  const rows = await search({
+  const [rows, files] = await Promise.all([
+    search({
+      queryText: ftsQueryOf(query),
+      queryEmbedding: embedding,
+      matchCount: req.match_count,
+      filterFolderPath: req.mode === "folder" ? req.folder_path : undefined,
+      filterEmbeddingModel,
+    }),
+    // The whole brain also knows the files of the PC's source folders (file memory).
+    req.mode === "brain" ? fileSources(ctx, query, embedding, filterEmbeddingModel) : Promise.resolve([]),
+  ]);
+  return [...rows.map(fromHybrid), ...files];
+}
+
+/** Files that answer the question, as sources `file:<id>` with their source ref. Never a sensitive one. */
+export const FILE_SOURCES = 3;
+async function fileSources(ctx: AuthContext, query: string, embedding: number[] | null, filterEmbeddingModel: string | null): Promise<ContextSource[]> {
+  const hits = await searchSourceFiles(ctx, {
     queryText: ftsQueryOf(query),
     queryEmbedding: embedding,
-    matchCount: req.match_count,
-    filterFolderPath: req.mode === "folder" ? req.folder_path : undefined,
     filterEmbeddingModel,
-  });
-  return rows.map(fromHybrid);
+    matchCount: FILE_SOURCES + 2,
+    skipPromoted: true,
+  }).catch(() => []);
+  return hits
+    .filter((f) => !f.sensitive)
+    .slice(0, FILE_SOURCES)
+    .map((f) => ({
+      item_id: fileSourceId(f.file_id),
+      title: f.name,
+      type: "file",
+      page_or_timestamp: f.page_or_timestamp,
+      folder_path: f.ref.slice(0, f.ref.length - f.path.length) + f.path.split("/").slice(0, -1).join("/"),
+      source_url: null,
+      text: fileContextText(f),
+    }));
 }
 
 /**

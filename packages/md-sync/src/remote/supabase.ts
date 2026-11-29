@@ -17,15 +17,26 @@ import {
   findDuplicate,
   isSourceUrlConflict,
   mergeInto,
+  originalStorageLocation,
   syncSourceTasks,
   applyTaskSection,
   refreshTaskSection,
   type DomainObjectType,
   type Json,
+  loadSensitiveSets,
+  isMissingColumn,
   type KortexClient,
+  type SensitiveSets,
   type UserSettings,
 } from "@kortex/db";
+import type { DeclarativeStore } from "@kortex/plugins";
 import type { EnrichmentStore, ItemEnrichmentPatch } from "./enrichment-store";
+import {
+  ORIGINAL_ROW_COLUMNS,
+  type ItemPatch,
+  type OriginalRow,
+  type OriginalsRemote,
+} from "./originals-store";
 import {
   FOLDER_COLUMNS,
   ITEM_COLUMNS,
@@ -86,7 +97,7 @@ export interface SupabaseRemoteStoreOptions {
  * Runs with the service-role key (a headless daemon has no user session), which bypasses RLS:
  * every query is therefore explicitly scoped to `userId`.
  */
-export class SupabaseRemoteStore implements RemoteStore, EnrichmentStore {
+export class SupabaseRemoteStore implements RemoteStore, EnrichmentStore, OriginalsRemote {
   private readonly client: KortexClient;
 
   constructor(
@@ -114,6 +125,21 @@ export class SupabaseRemoteStore implements RemoteStore, EnrichmentStore {
     return check(
       await this.client.from("user_settings").select("*").eq("user_id", this.userId).maybeSingle(),
     );
+  }
+
+  sensitiveSets(): Promise<SensitiveSets> {
+    return loadSensitiveSets(this.client, this.userId);
+  }
+
+  /** Declarative plugins of the folder (declarative-plugins.ts); false on a database without the column. */
+  async setDeclarativePlugins(store: DeclarativeStore): Promise<boolean> {
+    const { error } = await this.client
+      .from("user_settings")
+      .update({ declarative_plugins: store as unknown as Json })
+      .eq("user_id", this.userId);
+    if (isMissingColumn(error)) return false;
+    if (error) throw new Error(`user_settings: ${error.message}`);
+    return true;
   }
 
   async loadIngestContext(settings: UserSettings | null): Promise<IngestContext> {
@@ -397,6 +423,110 @@ export class SupabaseRemoteStore implements RemoteStore, EnrichmentStore {
     check(
       await this.client.from("knowledge_items").delete().eq("id", id).eq("user_id", this.userId),
     );
+  }
+
+  // --- OriginalsRemote (originals.ts) -------------------------------------------------
+
+  async listOriginalRows(): Promise<OriginalRow[]> {
+    // Without content_md: the list runs on every reconcile; a patch reads the full row first.
+    const columns = ORIGINAL_ROW_COLUMNS.replace("content_md,", "");
+    const out: OriginalRow[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const page = check(
+        await this.client
+          .from("knowledge_items")
+          .select(columns)
+          .eq("user_id", this.userId)
+          .or("file_storage_path.not.is.null,metadata->original.not.is.null,metadata->duplicates.not.is.null")
+          .order("id")
+          .range(from, from + PAGE_SIZE - 1),
+      ) as unknown as Omit<OriginalRow, "content_md">[] | null;
+      out.push(...(page ?? []).map((r) => ({ ...r, content_md: null })));
+      if ((page?.length ?? 0) < PAGE_SIZE) return out;
+    }
+  }
+
+  async getOriginalRow(id: string): Promise<OriginalRow | null> {
+    const row = check(
+      await this.client
+        .from("knowledge_items")
+        .select(ORIGINAL_ROW_COLUMNS)
+        .eq("user_id", this.userId)
+        .eq("id", id)
+        .maybeSingle(),
+    );
+    return row as unknown as OriginalRow | null;
+  }
+
+  async patchItem(id: string, patch: ItemPatch): Promise<void> {
+    check(
+      await this.client
+        .from("knowledge_items")
+        .update(patch as never)
+        .eq("id", id)
+        .eq("user_id", this.userId),
+    );
+  }
+
+  async downloadOriginal(storagePathValue: string, mimeType: string | null): Promise<Uint8Array | null> {
+    const loc = originalStorageLocation(storagePathValue, mimeType);
+    // Storage RLS: only the owner's prefix; the service role is scoped here explicitly.
+    if (!loc || !loc.key.startsWith(`${this.userId}/`)) return null;
+    const { data, error } = await this.client.storage.from(loc.bucket).download(loc.key);
+    if (error || !data) return null;
+    return new Uint8Array(await data.arrayBuffer());
+  }
+
+  async uploadOriginal(storagePathValue: string, bytes: Uint8Array, mimeType: string): Promise<void> {
+    const loc = originalStorageLocation(storagePathValue, mimeType);
+    if (!loc || !loc.key.startsWith(`${this.userId}/`)) throw new Error(`storage path outside the user's folder: ${storagePathValue}`);
+    const { error } = await this.client.storage
+      .from(loc.bucket)
+      .upload(loc.key, bytes, { contentType: mimeType || "application/octet-stream", upsert: true });
+    if (error) throw new Error(`upload original: ${error.message}`);
+  }
+
+  /** kortex.original_cache may not exist yet (migration 20261128100000): then there are no requests. */
+  async listOriginalRequests(): Promise<string[]> {
+    const { data, error } = await this.client
+      .from("original_cache")
+      .select("item_id")
+      .eq("user_id", this.userId)
+      .eq("state", "requested")
+      .limit(200);
+    if (error) return [];
+    return (data ?? []).map((r) => r.item_id);
+  }
+
+  async markOriginalCached(itemId: string, sizeBytes: number, storageHash: string): Promise<void> {
+    const now = new Date().toISOString();
+    // Best effort: without the table (migration not applied) the cache simply is not tracked.
+    await this.client.from("original_cache").upsert(
+      {
+        item_id: itemId,
+        user_id: this.userId,
+        state: "cached",
+        size_bytes: sizeBytes,
+        storage_hash: storageHash,
+        uploaded_at: now,
+        opened_at: now,
+        requested_at: null,
+        updated_at: now,
+      },
+      { onConflict: "item_id" },
+    );
+  }
+
+  async markOriginalsVerified(rows: readonly { itemId: string; hash: string }[]): Promise<void> {
+    if (!rows.length) return;
+    const now = new Date().toISOString();
+    for (let i = 0; i < rows.length; i += PAGE_SIZE) {
+      // Best effort (no table: nothing is pruned anyway). Only these columns change on an existing row.
+      await this.client.from("original_cache").upsert(
+        rows.slice(i, i + PAGE_SIZE).map((r) => ({ item_id: r.itemId, user_id: this.userId, verified_at: now, verified_hash: r.hash, updated_at: now })),
+        { onConflict: "item_id" },
+      );
+    }
   }
 
   async listFolders(): Promise<SyncFolder[]> {

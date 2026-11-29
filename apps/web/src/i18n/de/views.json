@@ -302,7 +302,6 @@
   "Project": "Projekt",
   "Person": "Person",
   "Organization": "Organisation",
-  "Concept": "Konzept",
   "Tool": "Tool",
   "Asset": "Asset",
   "Goal": "Ziel",
@@ -643,7 +642,6 @@
   "Draft": "Entwurf",
   "What should I draft?": "Was soll ich entwerfen?",
   "Prepare my weekly review with the open loops.": "Bereite meinen Wochenrückblick mit den offenen Schleifen vor.",
-  "Which dossier should I bring up to date?": "Welche Akte soll ich auf den neuesten Stand bringen?",
   "Queued": "In der Warteschlange",
   "Waits for your OK": "Wartet auf Dein OK",
   "Failed": "Fehlgeschlagen",
@@ -652,7 +650,7 @@
   "The agent is working. You can leave this page, the result waits here.": "Der Agent arbeitet. Du kannst die Seite verlassen, das Ergebnis wartet hier.",
   "This job failed: {error}": "Dieser Auftrag ist fehlgeschlagen: {error}",
   "That did not work: {error}": "Das hat nicht geklappt: {error}",
-  "Say when and what, e.g. “Every morning at 6 prepare the daily stack”": "Sag wann und was, z. B. „Jeden Morgen um 6 Uhr den Tagesstapel vorbereiten“",
+  "Say when and what, e.g. “Every morning at 6 prepare the daily stack” or “When a receipt arrives, file it”": "Sag wann und was, z. B. „Jeden Morgen um 6 Uhr den Tagesstapel vorbereiten“ oder „Wenn ein Beleg kommt, leg ihn ab“",
   "Standing order created": "Dauerauftrag angelegt",
   "What should I take off your hands?": "Was soll ich Dir abnehmen?",
   "Jobs": "Aufträge",
@@ -677,7 +675,7 @@
   "Write it into the Orbit-Bar below or pick a skill. The agent works in the background; finished results wait here and on Today.": "Schreib es unten in die Orbit-Bar oder wähle einen Skill. Der Agent arbeitet im Hintergrund; fertige Ergebnisse warten hier und auf Heute.",
   "How much may the agent do?": "Wie viel darf der Agent?",
   "No jobs yet. Pick a skill or hand a task to the agent on the board.": "Noch keine Aufträge. Wähle einen Skill oder gib dem Agenten im Board eine Aufgabe.",
-  "None yet. Write “Every morning at 6 …” into the Orbit-Bar or use New. A standing order runs daily or weekly.": "Noch keine. Schreib „Jeden Morgen um 6 …“ in die Orbit-Bar oder nutze Neu. Ein Dauerauftrag läuft täglich oder wöchentlich.",
+  "None yet. Write “Every morning at 6 …” or “When a receipt arrives, …” into the Orbit-Bar or use New. A standing order runs daily, weekly or on a new entry.": "Noch keine. Schreib „Jeden Morgen um 6 …“ oder „Wenn ein Beleg kommt, …“ in die Orbit-Bar oder nutze Neu. Ein Dauerauftrag läuft täglich, wöchentlich oder bei einem neuen Eintrag.",
   "{done} of {total} seen": "{done} von {total} gesichtet",
   "later": "später",
   "undo": "rückgängig",
@@ -721,5 +719,8 @@
   "The agent suggests": "Vorschlag des Agenten",
   "Why": "Warum",
   "{n} suggestion accepted": "{n} Vorschlag übernommen",
-  "{n} suggestions accepted": "{n} Vorschläge übernommen"
+  "{n} suggestions accepted": "{n} Vorschläge übernommen",
+  "Retry processing “{title}”": "„{title}“ erneut verarbeiten",
+  "Retry processing": "Erneut verarbeiten",
+  "“{title}” is being processed again": "„{title}“ wird erneut verarbeitet"
 }

@@ -9,6 +9,7 @@ import {
   fileHash,
   findDuplicateIn,
   findOpenTaskIn,
+  fileCandidate,
   normalizeExternalId,
   pgTextArray,
   isSourceUrlConflict,
@@ -146,6 +147,33 @@ describe("findDuplicateIn", () => {
     expect(
       findDuplicateIn([item({ id: "other", source_url: "https://chat.x/c/1" })], c, k),
     ).toBeNull();
+  });
+
+  it("finds a file by its byte hash (any type) and by its source path", async () => {
+    const bytes = new TextEncoder().encode("%PDF-1.7 Rechnung");
+    const hash = await fileHash(bytes);
+    const filed = item({ id: "filed", type: "receipt", content_hash: hash });
+    const atPath = item({ id: "at-path", type: "pdf", metadata: { original: { ref: "vault:60_Documents/Rechnung.pdf" } } });
+    const dropped = fileCandidate({ type: "pdf", title: "Scan", hash });
+    expect(findDuplicateIn([atPath, filed], dropped, await dedupKeys(dropped))).toMatchObject({
+      item: { id: "filed" },
+      reason: "content_hash",
+    });
+    const indexed = fileCandidate({ type: "pdf", title: "x", hash: "file:other", sourceRef: "vault:60_Documents/Rechnung.pdf" });
+    expect(findDuplicateIn([filed, atPath], indexed, await dedupKeys(indexed))).toMatchObject({
+      item: { id: "at-path" },
+      reason: "source_path",
+    });
+    // Case: two files on a case-sensitive vault, one on Windows/macOS (md-sync says so) or a cloud drive.
+    const lower = fileCandidate({ type: "pdf", title: "x", hash: "file:other", sourceRef: "vault:60_documents/rechnung.pdf" });
+    expect(findDuplicateIn([filed, atPath], lower, await dedupKeys(lower))).toBeNull();
+    const lowerCi = fileCandidate({ type: "pdf", title: "x", hash: "file:other", sourceRef: "vault:60_documents/rechnung.pdf", sourceCaseInsensitive: true });
+    expect(findDuplicateIn([filed, atPath], lowerCi, await dedupKeys(lowerCi))).toMatchObject({ item: { id: "at-path" } });
+    const cloud = item({ id: "cloud", type: "pdf", metadata: { original: { ref: "onedrive:Docs/Police.pdf" } } });
+    const cloudLower = fileCandidate({ type: "pdf", title: "x", hash: "file:other", sourceRef: "onedrive:docs/police.pdf" });
+    expect(findDuplicateIn([cloud], cloudLower, await dedupKeys(cloudLower))).toMatchObject({ item: { id: "cloud" } });
+    const elsewhere = fileCandidate({ type: "pdf", title: "x", hash: "file:other", sourceRef: "C:\\Users\\x.pdf" });
+    expect(findDuplicateIn([filed, atPath], elsewhere, await dedupKeys(elsewhere))).toBeNull();
   });
 });
 

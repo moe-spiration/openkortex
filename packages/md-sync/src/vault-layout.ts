@@ -10,6 +10,13 @@ export const DROPZONE_FOLDER = `${INBOX_FOLDER}/Dropzone`;
 /** Hand-over archive and error sink inside the dropzone (dot folders: never synced, never re-read). */
 export const DROPZONE_PROCESSED_DIR = ".processed";
 export const DROPZONE_FAILED_DIR = ".failed";
+/**
+ * Dropped copies of files Kortex already has (same hash): `00_Inbox/Dropzone/Doppelt/` (German accounts)
+ * or `.../Duplicates/` (English). Both names are never handed over again; "Heute" offers deleting them.
+ */
+export const DROPZONE_DUPLICATES_DIRS = { de: "Doppelt", en: "Duplicates" } as const;
+export const isDropzoneDuplicatesDir = (segment: string) =>
+  Object.values(DROPZONE_DUPLICATES_DIRS).some((d) => d.toLowerCase() === segment.toLowerCase());
 /** Daemon-private folder inside the vault (state file, trash). Ignored by the sync. */
 export const KORTEX_DIR = ".kortex";
 

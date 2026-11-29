@@ -4,6 +4,9 @@ import { generateText } from "ai";
 import type { Json } from "@kortex/db";
 import { z } from "zod";
 import type { ModelRouter } from "@kortex/ai-core";
+import { isSensitive } from "@kortex/db";
+import { withUsageContext } from "../limits/usage";
+import { sensitiveIds, sensitiveSets } from "../sensitive";
 import {
   HOME_EXCLUDED_TYPES,
   loadMeeting,
@@ -67,10 +70,10 @@ export function rankTasks(tasks: readonly BriefingTaskRow[], today: string): Bri
 export async function loadBriefingInputs(ctx: HomeCtx, clock: HomeClock): Promise<BriefingInputs> {
   const { client, userId } = ctx;
   const since = new Date(clock.now.getTime() - RECENT_HOURS * 3_600_000).toISOString();
-  const [daily, tasks, recent, meeting] = await Promise.all([
+  const [daily, tasks, recent, meeting, sensitive] = await Promise.all([
     client
       .from("knowledge_items")
-      .select("content_md,metadata")
+      .select("content_md,metadata,folder_path,tags")
       .eq("user_id", userId)
       .eq("type", "daily_note")
       .eq("slug", clock.today)
@@ -84,7 +87,7 @@ export async function loadBriefingInputs(ctx: HomeCtx, clock: HomeClock): Promis
       .limit(60),
     client
       .from("knowledge_items")
-      .select("title,type,summary,content_md")
+      .select("title,type,summary,content_md,folder_path,tags")
       .eq("user_id", userId)
       .not("type", "in", `(${HOME_EXCLUDED_TYPES.join(",")})`)
       .not("status", "in", "(error,archived)")
@@ -92,11 +95,14 @@ export async function loadBriefingInputs(ctx: HomeCtx, clock: HomeClock): Promis
       .order("updated_at", { ascending: false })
       .limit(10),
     loadMeeting(ctx, clock).catch(() => null),
+    sensitiveSets(ctx),
   ]);
+  // Sensitive folders and tags never reach the model (and the sentence is written by one).
+  const shared = (row: { folder_path?: string | null; tags?: string[] | null } | null) => !!row && !isSensitive(row, sensitive);
   if (tasks.error) throw new Error(`briefing tasks: ${tasks.error.message}`);
   if (recent.error) throw new Error(`briefing items: ${recent.error.message}`);
   let dailyIn: BriefingInputs["daily"] = null;
-  if (daily.data) {
+  if (daily.data && shared(daily.data as { folder_path?: string | null; tags?: string[] | null })) {
     const c = rec(rec(daily.data.metadata).checkin);
     const focus = (Array.isArray(c.focus) ? c.focus : [])
       .filter((f) => !rec(f).done)
@@ -117,13 +123,15 @@ export async function loadBriefingInputs(ctx: HomeCtx, clock: HomeClock): Promis
         type: string;
         summary: string | null;
         content_md: string;
+        folder_path?: string | null;
+        tags?: string[] | null;
       }[]
-    ).map((r) => ({
+    ).filter(shared).map((r) => ({
       title: r.title,
       type: r.type,
       summary: plainExcerpt(r.summary || r.content_md, 200),
     })),
-    meeting,
+    meeting: meeting && (await sensitiveIds(ctx, [meeting.id])).has(meeting.id) ? null : meeting,
   };
 }
 
@@ -442,6 +450,10 @@ export interface BriefingOptions {
   cache: BriefingCache;
   /** Router of the user's ADR-06 routing; throws when no provider key is set. */
   models: () => Promise<ModelRouter>;
+  /** False when the Briefing plugin is off: no sentence and no model call, the tasks still show. */
+  enabled?: boolean;
+  /** True when the Briefing plugin's share of the daily AI budget is used up: the sentence is the fallback, no model call. */
+  budgetExceeded?: () => Promise<boolean>;
   clientCopy?: unknown;
   log?: (message: string, err?: unknown) => void;
 }
@@ -459,6 +471,21 @@ export async function getBriefing(
   const inputs = await loadBriefingInputs(ctx, clock);
   const content = hasBriefingContent(inputs);
   const date = clock.today;
+  if (opts.enabled === false) {
+    const tasks = shownTasks(inputs.tasks, []);
+    return {
+      date,
+      summary: "",
+      taskIds: [],
+      kind: "off",
+      model: null,
+      generatedAt: clock.now.toISOString(),
+      tasks,
+      openTaskCount: inputs.tasks.length,
+      noteId: inputs.meeting?.id ?? tasks.find((t) => t.sourceItemId)?.sourceItemId ?? null,
+      noteIsMeeting: !!inputs.meeting,
+    };
+  }
 
   let summary = await opts.cache.get(ctx, date).catch((err: unknown) => {
     opts.log?.("briefing cache read failed", err);
@@ -493,8 +520,10 @@ export async function getBriefing(
         };
       } else {
         try {
+          if (await opts.budgetExceeded?.()) throw new Error("briefing: plugin budget share used up");
           const models = await opts.models();
-          const out = await generateBriefingText(models, inputs, clock);
+          // Counted as the Briefing plugin's work (its share of the daily budget).
+          const out = await withUsageContext({ userId: ctx.userId, plugin: "briefing" }, () => generateBriefingText(models, inputs, clock));
           s = {
             date,
             summary: out.summary,

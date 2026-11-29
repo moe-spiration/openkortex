@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useGriplyOn } from "@/lib/settings/store";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { TIMEFRAMES, timeframeBucket, timeframeLabel, type NamedTimeframe } from "@kortex/db/tasks";
@@ -12,7 +13,7 @@ import { toneOf } from "@/components/graph/graph-utils";
 import { createActionItem, deleteActionItem, setActionItemDone, setActionItemStage, setActionItemsExported, updateActionItem, type TaskRow } from "@/lib/api/actions";
 import { isoWeek } from "@/lib/data/collections";
 import { startAgentJob } from "@/server/agent/actions";
-import { getGriplyStatus, sendTaskToGriply } from "@/server/griply/actions";
+import { getGriplyStatus, getGriplyTasks, sendTaskToGriply } from "@/server/griply/actions";
 import { buildExport, downloadText, taskToExport, type ExportFormat } from "@/lib/tasks-export";
 import {
   AGENT_ASSIGNEE,
@@ -31,17 +32,15 @@ import {
   columnOf,
   digestText,
   doneRate,
-  dropPatch,
   newDueDate,
   type ColumnKey,
   type DueBucket,
   type NewDue,
-  RUHE_COLUMNS,
-  RUHE_COLUMN_LABEL,
-  ruheColumnOf,
-  ruheDrop,
-  type RuheColumn,
 } from "@/lib/tasks-board";
+import { DEFAULT_TASK_COLUMNS, columnDrop, columnLabel, laneOf, type TaskColumn } from "@kortex/db/task-board";
+import { CASE_PROPOSAL_PREFIX, type CaseDeadlineProposal } from "@kortex/db/possessions";
+import { answerCaseDeadline, getBoardState, getCaseProposals, putTaskInColumn, updateTaskColumns } from "@/server/tasks/actions";
+import { TaskColumnsEditor } from "./TaskColumnsEditor";
 import { useLook } from "@/components/theme/look";
 import { ClipboardCopy, Download, NotebookPen } from "lucide-react";
 import { RuheSeg } from "./RuhePop";
@@ -61,7 +60,7 @@ import { weekdayShort } from "@/lib/date/words";
 import { useListSelection } from "./useListSelection";
 import { WeekCalendar } from "./WeekCalendar";
 import { LazyItems } from "./useIncremental";
-import { feature, t, tn, tx } from "@/i18n";
+import { t, tn, tx } from "@/i18n";
 
 /*
  * Tasks hub (/tasks). Default is the status board: Vorschläge / Übernommen / Beim Agenten / In Griply / Erledigt, where
@@ -85,7 +84,17 @@ const STAGE_GLYPH: Record<Stage, { icon: IconId; tint: string }> = {
   external: { icon: "o-goal", tint: "#34D399" },
   done: { icon: "check", tint: "#9898A2" },
 };
-const GROUP_TINTS = ["#A5B4FC", "#34D399", "#FBBF24", "#F472B6", "#60A5FA", "#C4B5FD"];
+/** Dot of a lane on the board. */
+const LANE_DOT: Record<"open" | "today" | "done" | "custom" | "suggested" | "agent" | "external", string> = {
+  suggested: "var(--accent)",
+  open: "var(--tag-auto-dot)",
+  today: "var(--accent)",
+  custom: "var(--t3)",
+  agent: "var(--accent-ai-solid, var(--accent))",
+  external: "var(--ok)",
+  done: "var(--t4)",
+};
+const GROUP_TINTS =["#A5B4FC", "#34D399", "#FBBF24", "#F472B6", "#60A5FA", "#C4B5FD"];
 const STAGE_DOT: Record<Stage, string> = {
   suggested: "var(--accent)",
   accepted: "var(--tag-auto-dot)",
@@ -199,6 +208,8 @@ const byDue = (a: ActionItem, b: ActionItem) => {
 };
 
 export function TasksView() {
+  // The Griply connector: part of this edition and switched on (Settings > Connectors).
+  const griplyOn = useGriplyOn();
   const { openNote, setSplit, showToast } = useShell();
   const router = useRouter();
   const live = isLiveData();
@@ -217,8 +228,24 @@ export function TasksView() {
   const [showExport, setShowExport] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [dropCol, setDropCol] = useState<ColumnKey | null>(null);
+  const [dropCol, setDropCol] = useState<string | null>(null);
   const ruhe = useLook() === "ruhe";
+  // Board (plan 2026-11-25, decision 2): own columns, the column of each task, case deadline proposals, Griply live.
+  const [boardCols, setBoardCols] = useState<TaskColumn[]>(() => DEFAULT_TASK_COLUMNS.map((c) => ({ ...c })));
+  const [placed, setPlaced] = useState<Record<string, string>>({});
+  const [ownColumns, setOwnColumns] = useState(false);
+  const [proposals, setProposals] = useState<CaseDeadlineProposal[]>([]);
+  const [griplyLive, setGriplyLive] = useState<Record<string, { title: string; done: boolean }>>({});
+  useEffect(() => {
+    if (!live) return;
+    void getBoardState().then((r) => {
+      if (!r.ok) return;
+      setBoardCols(r.data.columns);
+      setPlaced(r.data.placed);
+      setOwnColumns(r.data.supported);
+    });
+    void getCaseProposals().then((r) => r.ok && setProposals(r.data));
+  }, [live]);
   const [rview, setRview] = useState<TasksRuheView>("board");
   const projects = OBJECT_ITEMS.filter((o) => o.type === "project" || o.type === "goal");
   const projectTitle = (id?: string) => (id ? projects.find((p) => p.id === id)?.title : undefined);
@@ -262,34 +289,24 @@ export function TasksView() {
     });
   };
 
-  /** Drop of a card into a column (or the same move from the keyboard): due date and / or done state change. */
-  const moveTo = (id: string, col: ColumnKey) => {
-    const task = tasks.find((x) => x.id === id);
-    if (!task) return;
-    const patch = dropPatch({ ...(task.due ? { due: task.due } : {}), done: !!done[id] }, col, today);
-    if (patch.done === undefined && patch.due === undefined) return;
-    if (patch.done !== undefined) void setTaskDone(id, patch.done);
-    if (patch.due) setDue(id, patch.due);
-    showToast(`${task.title} → ${COLUMN_LABEL[col]}`);
-  };
-
   const create = () => {
     createWith(draft, newDueDate(draftDue, today));
     setDraft("");
   };
 
   /** New task with the given due day ("" = no date): optimistic, the server row replaces it. */
-  const createWith = (text: string, due: string) => {
+  const createWith = (text: string, due: string, then?: (id: string) => void) => {
     const title = text.trim();
     if (!title) return;
     const tempId = `tmp-${Date.now().toString(36)}`;
     const local: ActionItem = { id: tempId, title, tag: "", due, priority: "medium", done: false, ai: false, assignee: "Me", sourceId: "", sourceKind: "note" };
     setTasks((all) => [local, ...all]);
-    if (!live) return;
+    if (!live) return void then?.(tempId);
     void createActionItem({ title, ...(due ? { due } : {}) }).then((r) => {
       if (r.ok) {
         setTasks((all) => all.map((task) => (task.id === tempId ? fromRow(r.data) : task)));
         setDone((d) => ({ ...d, [r.data.id]: false }));
+        then?.(r.data.id);
       } else {
         setTasks((all) => all.filter((task) => task.id !== tempId));
         showToast(t("Task not created: {error}", { error: r.error }));
@@ -358,6 +375,14 @@ export function TasksView() {
     });
   };
 
+  /** New task straight into an own column: "today" columns give today's date; the column is stored once the server row exists. */
+  const createIn = (title: string, lane: string) => {
+    const col = boardCols.find((c) => c.id === lane);
+    const due = col?.kind === "today" ? today : "";
+    if (!col || col.kind === "open" || col.kind === "today") return createWith(title, due);
+    createWith(title, due, (id) => placeIn(id, col.id));
+  };
+
   const stageShape = (task: ActionItem) => ({ done: !!done[task.id], ai: task.ai, accepted: !!task.accepted, assignee: task.assignee, ...(task.exportedAt ? { exportedAt: task.exportedAt } : {}) });
 
   /** Takes a suggestion over or puts it back, hands a task to the agent or takes it back. Optimistic. */
@@ -424,9 +449,9 @@ export function TasksView() {
   // Griply connected with "read and change": the board creates the task there directly.
   const [griplyDirect, setGriplyDirect] = useState(false);
   useEffect(() => {
-    if (!live || !feature("griply")) return;
+    if (!live || !griplyOn) return;
     void getGriplyStatus().then((r) => setGriplyDirect(r.ok && r.data.state === "connected" && r.data.access === "write"));
-  }, [live]);
+  }, [live, griplyOn]);
 
   /**
    * "An Griply geben". With a Griply connection that may change things the task is created there and
@@ -439,6 +464,12 @@ export function TasksView() {
       const r = await sendTaskToGriply(task.id);
       if (r.ok) {
         setTasks((all) => all.map((x) => (x.id === task.id ? { ...x, exportedAt: r.data.exported_at, externalRef: r.data.external_ref } : x)));
+        // Moved, not copied: the task leaves its own column (the server clears column_id too).
+        setPlaced((m) => {
+          const n = { ...m };
+          delete n[task.id];
+          return n;
+        });
         showToast(t("Created in Griply"));
       } else {
         setTasks((all) => all.map((x) => (x.id === task.id ? task : x)));
@@ -503,7 +534,37 @@ export function TasksView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- projectTitle reads the stable object list
   }, [group, present]);
   const ruheShape = (task: ActionItem) => ({ ...stageShape(task), ...(task.due ? { due: task.due } : {}) });
-  const ruheColumns = RUHE_COLUMNS.map((col) => ({ key: col, col, label: RUHE_COLUMN_LABEL[col], items: visible.filter((task) => ruheColumnOf(ruheShape(task), today) === col).sort(byDue) }));
+  const boardShape = (task: ActionItem) => ({ ...ruheShape(task), columnId: placed[task.id] ?? null });
+  const laneKey = (task: ActionItem) => {
+    const l = laneOf(boardShape(task), boardCols, today);
+    return l.lane === "column" ? l.column : l.lane;
+  };
+  // Case deadlines are suggestions too (computed on the server, nothing stored until the user answers).
+  const proposalCards: ActionItem[] = proposals.map((x) => ({ id: x.id, title: x.title, tag: "", due: x.due, priority: "medium", done: false, ai: true, assignee: "Me", sourceId: x.caseId, sourceKind: "note" }));
+  const externalRefs = visible.filter((task) => task.externalRef && laneKey(task) === "external").map((task) => task.externalRef!);
+  const externalKey = externalRefs.join(",");
+  useEffect(() => {
+    if (!live || !griplyOn || !externalRefs.length) return;
+    void getGriplyTasks(externalRefs).then((r) => r.ok && setGriplyLive(r.data));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the joined refs are the dependency
+  }, [live, griplyOn, externalKey]);
+  const lanes: { key: string; label: string; glyph: "open" | "today" | "done" | "custom" | "suggested" | "agent" | "external"; addable?: boolean }[] = [
+    { key: "suggested", label: t("Suggestions"), glyph: "suggested" },
+    ...boardCols.map((c) => ({ key: c.id, label: columnLabel(c), glyph: c.kind, addable: c.kind !== "done" })),
+    { key: "agent", label: t("With the agent"), glyph: "agent" },
+    { key: "external", label: griplyOn ? t("In Griply") : t("Handed over"), glyph: "external" },
+  ];
+  const ruheColumns = lanes
+    .map((l) => ({
+      key: l.key,
+      lane: l.key,
+      glyph: l.glyph,
+      label: l.label,
+      ...(l.addable ? { addable: true } : {}),
+      items: [...(l.key === "suggested" ? proposalCards : []), ...visible.filter((task) => laneKey(task) === l.key)].sort(byDue),
+    }))
+    // The fixed lanes show only while they hold something (or Griply is on); own columns always show.
+    .filter((c) => !["suggested", "agent", "external"].includes(c.key) || c.items.length > 0 || (c.key === "external" && griplyOn));
   const order = (
     ruhe
       ? rview === "board" && group !== "status"
@@ -513,8 +574,12 @@ export function TasksView() {
         ? group === "status"
           ? stageColumns
           : groupColumns
-        : columns
-  ).flatMap((c) => c.items.map((task) => task.id));
+        : layout === "board"
+          ? ruheColumns
+          : columns
+  )
+    .flatMap((c) => c.items.map((task) => task.id))
+    .filter((id) => !id.startsWith(CASE_PROPOSAL_PREFIX));
   const sel = useListSelection(order, { onDelete: (ids) => removeTasks(ids) });
   const cm = useContextMenu<string>();
   const menuIds = cm.menu ? targetsOf(sel.state, cm.menu.target) : [];
@@ -692,7 +757,7 @@ export function TasksView() {
       </button>
     );
     const grouped = group !== "status";
-    const toGriply = feature("griply") ? icon(() => void giveToGriply(task), "o-goal", t("Hand to Griply")) : null;
+    const toGriply = griplyOn ? icon(() => void giveToGriply(task), "o-goal", t("Hand to Griply")) : null;
     const toAgent = icon(() => void giveToAgent(task), "sparkles", t("Hand to the agent"));
     return (
       <div
@@ -762,7 +827,7 @@ export function TasksView() {
           )}
           {stage === "external" && (
             <>
-              {feature("griply") ? (
+              {griplyOn ? (
                 <a className="fs-kb-link" href={GRIPLY_APP_URL} target="_blank" rel="noreferrer noopener" title={task.exportedAt ? t("handed over on {date}", { date: task.exportedAt.slice(0, 10) }) : undefined}>
                   {t("In Griply")}
                   <Ico name="up-right" size="sm" />
@@ -803,7 +868,7 @@ export function TasksView() {
       const task = id ? tasks.find((x) => x.id === id) : undefined;
       if (!id) return;
       // Dropped on "In Griply": the same hand-over as the card's button (without Griply: only marked as handed over).
-      if (feature("griply") && stage === "external" && task && !task.exportedAt && !done[id]) void giveToGriply(task);
+      if (griplyOn && stage === "external" && task && !task.exportedAt && !done[id]) void giveToGriply(task);
       else void moveStage(id, stage);
     },
   });
@@ -974,35 +1039,111 @@ export function TasksView() {
     </Fragment>
   );
 
-  const dropHandlers = (col: ColumnKey) => ({
+  /** Drop target of a lane of the board (own columns, suggestions, agent, Griply): the same move as in Ruhe. */
+  const laneDrop = (lane: string) => ({
     onDragOver: (e: DragEvent) => {
       if (!dragId) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
-      if (dropCol !== col) setDropCol(col);
+      if (dropCol !== lane) setDropCol(lane);
     },
     onDragLeave: (e: DragEvent) => {
-      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setDropCol((c) => (c === col ? null : c));
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setDropCol((c) => (c === lane ? null : c));
     },
     onDrop: (e: DragEvent) => {
       e.preventDefault();
       const id = e.dataTransfer.getData("text/plain") || dragId;
       setDragId(null);
       setDropCol(null);
-      if (id) moveTo(id, col);
+      if (id) ruheMove(id, lane);
     },
   });
 
-  /** Drop of a card into a Ruhe column (Offen / Heute / In Arbeit / Erledigt): due date first, then the stage. */
-  const ruheMove = (id: string, col: RuheColumn) => {
+  /** A case deadline proposal on the board: take it over (creates the task) or dismiss it for good. */
+  const proposalCard = (task: ActionItem) => (
+    <div key={task.id} className="fs-kb-card fs-kb-card--st" data-task-id={task.id}>
+      <span className="fs-kb-main">
+        <span className="fs-kb-t" title={task.title}>
+          {task.title}
+        </span>
+      </span>
+      <span className="fs-kb-due">{dueLabel(task, false, today)}</span>
+      <div className="fs-kb-acts">
+        <button type="button" className="kx-btn kx-btn--sm fs-kb-pri" onClick={() => answerProposal(task.id, true)}>
+          {t("Take over")}
+        </button>
+        <span className="fs-grow" />
+        <button type="button" className="kx-btn kx-btn--ghost kx-btn--sm" onClick={() => answerProposal(task.id, false)}>
+          {t("Dismiss")}
+        </button>
+      </div>
+    </div>
+  );
+
+  /** Saves the own columns (optimistic; rolled back when the server refuses). */
+  const saveColumns = (next: TaskColumn[]) => {
+    const before = boardCols;
+    setBoardCols(next);
+    if (!live) return;
+    void updateTaskColumns(next).then((r) => {
+      if (r.ok) return;
+      setBoardCols(before);
+      showToast(r.error);
+    });
+  };
+
+  /** Stores the column of a task (tolerant: a database without the column keeps only state and date). */
+  const placeIn = (id: string, column: string | null) => {
+    setPlaced((m) => {
+      const n = { ...m };
+      if (column) n[id] = column;
+      else delete n[id];
+      return n;
+    });
+    if (live && !id.startsWith("tmp-") && ownColumns) void putTaskInColumn(id, column);
+  };
+
+  /** Takes a case deadline proposal over (a task from the case, due on the deadline) or dismisses it. */
+  const answerProposal = (id: string, take: boolean) => {
+    const caseId = id.slice(CASE_PROPOSAL_PREFIX.length);
+    setProposals((all) => all.filter((x) => x.id !== id));
+    if (!live) return;
+    void answerCaseDeadline(caseId, take).then((r) => {
+      if (!r.ok) return showToast(r.error);
+      if (!take || !r.data) return;
+      const p = proposals.find((x) => x.id === id);
+      const created: ActionItem = { id: r.data.id, title: p?.title ?? "", tag: "", due: p?.due ?? "", priority: "medium", done: false, ai: false, assignee: "Me", sourceId: caseId, sourceKind: "note" };
+      setTasks((all) => [created, ...all]);
+      setDone((d) => ({ ...d, [created.id]: false }));
+      showToast(t("Task created for the deadline"));
+    });
+  };
+
+  /** Drop of a card into a lane: an own column (state, date, column), the agent, Griply or back to the suggestions. */
+  const ruheMove = (id: string, lane: string) => {
+    if (id.startsWith(CASE_PROPOSAL_PREFIX)) {
+      if (lane !== "suggested") answerProposal(id, true);
+      return;
+    }
     const task = tasks.find((x) => x.id === id);
     if (!task) return;
-    const r = ruheDrop(ruheShape(task), col, today);
-    if (!r.stage && !r.due) return;
-    void (r.due ? setDue(id, r.due) : Promise.resolve()).then(() => {
-      if (r.stage) moveStage(id, r.stage, true);
-    });
-    showToast(`${task.title} → ${RUHE_COLUMN_LABEL[col]}`);
+    const label = lanes.find((l) => l.key === lane)?.label ?? lane;
+    if (lane === "suggested") return void moveStage(id, "suggested");
+    if (lane === "agent") return void giveToAgent(task);
+    if (lane === "external") return void giveToGriply(task);
+    const col = boardCols.find((c) => c.id === lane);
+    if (!col) return;
+    const shape = boardShape(task);
+    const drop = columnDrop(shape, col, today);
+    if (!drop) return showToast(t("This task is in Griply now. Take it back first."));
+    const stage = drop.accepted !== undefined || drop.agent !== undefined ? { ...(drop.accepted !== undefined ? { accepted: drop.accepted } : {}), ...(drop.agent !== undefined ? { agent: drop.agent } : {}) } : null;
+    placeIn(id, drop.column_id);
+    void (drop.due ? setDue(id, drop.due) : Promise.resolve())
+      .then(() => (drop.done !== undefined ? setTaskDone(id, drop.done) : true))
+      .then((ok) => {
+        if (ok && stage) setStage(id, stage);
+      });
+    showToast(`${task.title} → ${label}`);
   };
 
   const contextMenu = (
@@ -1107,6 +1248,7 @@ export function TasksView() {
     );
     const display = (
       <>
+        {ownColumns || !live ? <TaskColumnsEditor columns={boardCols} onChange={saveColumns} /> : null}
         <RuheSeg
           label={t("Group by")}
           value={group}
@@ -1139,11 +1281,12 @@ export function TasksView() {
           onToggle={toggle}
           onOpen={jump}
           onMove={ruheMove}
-          onStage={(id, to) => void moveStage(id, to)}
+          onStage={(id, to) => (id.startsWith(CASE_PROPOSAL_PREFIX) ? answerProposal(id, true) : void moveStage(id, to))}
+          liveTitle={(task) => (task.externalRef ? (griplyLive[task.externalRef]?.title ?? null) : null)}
           onAgent={(task) => void giveToAgent(task)}
           onGriply={(task) => void giveToGriply(task)}
-          onDismiss={(id) => removeTasks([id])}
-          onCreate={(title, col) => createWith(title, col === "today" ? today : "")}
+          onDismiss={(id) => (id.startsWith(CASE_PROPOSAL_PREFIX) ? answerProposal(id, false) : removeTasks([id]))}
+          onCreate={(title, lane) => createIn(title, lane)}
           filters={ruheFilters}
           filterCount={Object.values(filters).filter((v) => v !== "all").length}
           display={display}
@@ -1214,7 +1357,7 @@ export function TasksView() {
                 </button>
                 <button type="button" className="kx-tab" role="tab" aria-selected={layout === "board"} onClick={() => setLayout("board")}>
                   <Ico name="split" size="sm" />
-                  {t("Due date")}
+                  {t("Columns")}
                 </button>
                 <button type="button" className="kx-tab" role="tab" aria-selected={layout === "list"} onClick={() => setLayout("list")}>
                   <Ico name="list" size="sm" />
@@ -1263,7 +1406,7 @@ export function TasksView() {
         {layout === "status" && (
           <div className="fs-kb-bar">
             <p className="kx-meta" style={{ margin: 0 }}>
-              {feature("griply")
+              {griplyOn
                 ? t("Kortex suggests, you decide. Drag a card or use its buttons: take it over, hand it to Griply or to the agent.")
                 : t("Kortex suggests, you decide. Drag a card or use its buttons: take it over or hand it to the agent.")}
             </p>
@@ -1450,15 +1593,18 @@ export function TasksView() {
           </div>
           )
         ) : layout === "board" ? (
+          // The same lanes as the Ruhe board: suggestions (with case deadlines), the own columns, the
+          // agent and the hand-over. Own columns are edited in the Ruhe look (Display).
           <div className="fs-kb">
-            {columns.map((c) => (
-              <section key={c.key} className={"fs-kb-col" + (dropCol === c.key ? " is-drop" : "")} aria-label={c.label} data-col={c.key} {...dropHandlers(c.key)}>
+            {ruheColumns.map((c) => (
+              <section key={c.key} className={"fs-kb-col" + (dropCol === c.key ? " is-drop" : "")} aria-label={c.label} data-col={c.key} {...laneDrop(c.key)}>
                 <header className="fs-kb-h">
-                  <i aria-hidden style={{ background: c.dot }} />
-                  {c.label}
+                  <i aria-hidden style={{ background: LANE_DOT[c.glyph] }} />
+                  <span className="kx-truncate">{c.label}</span>
+                  {c.key === "external" && <span className="fs-kb-ro">{t("read only")}</span>}
                   <span className="kx-meta kx-num">{c.items.length}</span>
                 </header>
-                <LazyItems items={c.items} render={card} resetKey={c.key} />
+                <LazyItems items={c.items} render={(task) => (task.id.startsWith(CASE_PROPOSAL_PREFIX) ? proposalCard(task) : card(task))} resetKey={c.key} />
                 {c.items.length === 0 && <div className="fs-kb-empty">{t("Drag here")}</div>}
               </section>
             ))}

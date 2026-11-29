@@ -1,6 +1,6 @@
 import { t, tx } from "@/i18n";
 import { slugify } from "@kortex/ai-core";
-import { contentHash, insertOrMerge, type Insert, type KortexClient } from "@kortex/db";
+import { contentHash, insertOrMerge, type Insert, type Json, type KortexClient } from "@kortex/db";
 import { checklistChanges } from "@/lib/api/checklist";
 import { tagName } from "@/lib/supabase/mapping";
 import { bumpTags, ensureFolderPath, getItem, updateItem } from "../repo";
@@ -48,6 +48,12 @@ export interface CreateNoteInput {
    * duplicate); used by automated creation such as the scratchpad cleanup. `excludeId` is never a hit.
    */
   dedup?: { excludeId?: string; platform?: string };
+  /** Item type other than a plain note (the decision journal creates `decision`). */
+  type?: "note" | "decision";
+  /** Type-specific properties, already validated by the caller. */
+  metadata?: Record<string, unknown>;
+  /** Reminder instant (ISO), e.g. the first review of a decision. */
+  remindAt?: string | null;
 }
 
 export async function createNoteFor(ctx: NoteCtx, input: CreateNoteInput): Promise<{ id: string; path: string }> {
@@ -59,7 +65,7 @@ export async function createNoteFor(ctx: NoteCtx, input: CreateNoteInput): Promi
   const row = {
     id,
     user_id: ctx.userId,
-    type: "note",
+    type: input.type ?? "note",
     source_platform: "manual",
     title,
     slug,
@@ -72,12 +78,14 @@ export async function createNoteFor(ctx: NoteCtx, input: CreateNoteInput): Promi
     related_item_ids: input.parentItemId && isUuid(input.parentItemId) ? [input.parentItemId] : [],
     tags,
     status: "processed",
+    ...(input.metadata ? { metadata: input.metadata as Json } : {}),
+    ...(input.remindAt ? { remind_at: input.remindAt } : {}),
     ...(input.coverUrl ? { cover_image_url: cleanCoverUrl(input.coverUrl) } : {}),
     ...(input.icon ? { icon: cleanIcon(input.icon) } : {}),
   } satisfies Insert<"knowledge_items">;
   if (input.dedup) {
     const res = await insertOrMerge(ctx.client, ctx.userId, row, {
-      type: "note",
+      type: row.type,
       title,
       contentMd: row.content_md,
       tags,

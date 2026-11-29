@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { intlLocale, t, tn } from "@/i18n";
 import { groupJobs, parseStandingOrder, scheduleLabel, type JobView, type StandingOrderView } from "@/lib/agent-jobs";
-import { AGENT_SKILL_INFO, type AgentSkillInfo } from "@/lib/agent-skills";
+import { AGENT_SKILL_INFO, visibleSkills, type AgentSkillInfo } from "@/lib/agent-skills";
+import { usePlugins } from "@/lib/settings/store";
+import { declaredSkillInfos, declaredSkillRequest, useDeclarativePlugins } from "@/lib/plugins/declarative";
 import { AGENT_JOB_EVENT, AGENT_ORDER_EVENT, patchAgentJob, putAgentJob, useAgentJobs } from "@/lib/shell/agent-jobs-store";
 import { useCopilotChat } from "@/lib/shell/copilot-chat";
 import { ORBIT_COMMANDS } from "@/lib/shell/orbit";
@@ -54,7 +56,7 @@ function JobRow({ job, on, onPick }: { job: JobView; on: boolean; onPick: () => 
       </span>
       <span className="ag-row-t">
         <span className="kx-truncate">{job.title}</span>
-        <span className="kx-meta kx-truncate">{job.origin === "standing" ? t("Standing order") + " · " + statusLine(job) : statusLine(job)}</span>
+        <span className="kx-meta kx-truncate">{job.origin === "standing" || job.origin === "event" ? t("Standing order") + " · " + statusLine(job) : statusLine(job)}</span>
       </span>
       {job.status === "waiting" ? <span className="ag-wait">{t("waits for you")}</span> : !active && <span className="kx-meta kx-num">{doneAt(job.finishedAt)}</span>}
     </button>
@@ -144,6 +146,8 @@ export function AgentView() {
   const chat = useCopilotChat();
   const { showToast, setPrompt, setCmode, setPinned } = useShell();
   const { jobs, loaded } = useAgentJobs();
+  const plugins = usePlugins();
+  const declared = useDeclarativePlugins();
   const [orders, setOrders] = useState<StandingOrderView[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -180,8 +184,15 @@ export function AgentView() {
     setPicked(r.data.id);
   };
 
-  /** A skill without a subject starts at once; the others put their command into the Orbit-Bar. */
+  /**
+   * A skill without a subject starts at once; the others put their command into the Orbit-Bar. A
+   * declarative plugin's skill has no command: it asks for its subject here and starts.
+   */
   const pickSkill = (sk: AgentSkillInfo) => {
+    if (sk.declared) {
+      const request = declaredSkillRequest(sk, (q) => window.prompt(q));
+      return void (request && start(request, sk));
+    }
     if (sk.prompt) return void start(t(sk.prompt), sk);
     const cmd = ORBIT_COMMANDS.find((c) => c.id === sk.command)?.cmd ?? "";
     setPicked(null);
@@ -202,7 +213,7 @@ export function AgentView() {
 
   const saveOrder = async (sentence: string) => {
     if (!live) return showToast(t("The agent needs an account (not available in mock mode)"));
-    if (!parseStandingOrder(sentence)) return showToast(t("Say when and what, e.g. “Every morning at 6 prepare the daily stack”"));
+    if (!parseStandingOrder(sentence)) return showToast(t("Say when and what, e.g. “Every morning at 6 prepare the daily stack” or “When a receipt arrives, file it”"));
     setBusy(true);
     const r = await addStandingOrder(sentence);
     setBusy(false);
@@ -315,13 +326,13 @@ export function AgentView() {
               <p className="kx-help">{t("Write it into the Orbit-Bar below or pick a skill. The agent works in the background; finished results wait here and on Today.")}</p>
             </div>
             <div className="ag-skills">
-              {AGENT_SKILL_INFO.map((sk) => (
+              {[...visibleSkills(plugins.resolved), ...declaredSkillInfos(declared)].map((sk) => (
                 <button key={sk.id} type="button" className="ag-skill" style={{ "--gc": sk.tint } as CSSProperties} disabled={busy} onClick={() => pickSkill(sk)}>
                   <span className="ag-glyph ag-glyph--lg" aria-hidden>
                     <Ico name={sk.icon} size={18} />
                   </span>
-                  <strong>{t(sk.label)}</strong>
-                  <span>{t(sk.help)}</span>
+                  <strong>{sk.declared ? sk.label : t(sk.label)}</strong>
+                  <span>{sk.declared ? sk.help : t(sk.help)}</span>
                   <span className="ag-cmd">{ORBIT_COMMANDS.find((c) => c.id === sk.command)?.cmd}</span>
                 </button>
               ))}
@@ -398,7 +409,7 @@ export function AgentView() {
               <input type="checkbox" role="switch" className="kx-switch" checked={o.enabled} aria-label={o.title} onChange={() => toggleOrder(o)} />
             </div>
           ))}
-          {orders.length === 0 && orderText === null && <p className="kx-agent-note">{t("None yet. Write “Every morning at 6 …” into the Orbit-Bar or use New. A standing order runs daily or weekly.")}</p>}
+          {orders.length === 0 && orderText === null && <p className="kx-agent-note">{t("None yet. Write “Every morning at 6 …” or “When a receipt arrives, …” into the Orbit-Bar or use New. A standing order runs daily, weekly or on a new entry.")}</p>}
         </section>
       </aside>
     </div>

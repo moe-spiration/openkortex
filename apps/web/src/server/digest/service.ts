@@ -12,6 +12,7 @@ import {
   type ModelRouter,
 } from "@kortex/ai-core";
 import { DOMAIN_OBJECT_TYPES, toPgVector, type KortexClient } from "@kortex/db";
+import { inTwinFolder } from "@kortex/plugins";
 import type { AuthContext } from "../auth";
 import type { ServerDeps } from "../deps";
 import { ensureFolderPath, insertItem, mergeJson, replaceChunks, updateItem } from "../repo";
@@ -129,7 +130,8 @@ async function loadActivity(
   if (req.cluster) q = q.eq("cluster_name", req.cluster);
   const { data, error } = await q;
   if (error) throw new Error(`load digest items: ${error.message}`);
-  let items = (data ?? []) as ActivityItem[];
+  // Twin pages are derived from the vault, not new knowledge of the period.
+  let items = ((data ?? []) as ActivityItem[]).filter((i) => !inTwinFolder(i.folder_path));
   if (req.folder_path) {
     const p = req.folder_path.replace(/\/+$/, "");
     items = items.filter((i) => i.folder_path === p || i.folder_path.startsWith(`${p}/`));

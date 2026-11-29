@@ -2,14 +2,15 @@
 
 import { headers } from "next/headers";
 import { t } from "@/i18n";
-import type { GriplyArea } from "@/lib/griply";
+import type { GriplyArea, GriplyLiveTask } from "@/lib/griply";
 import { GRIPLY_REF, matchGriplyArea } from "@/lib/griply";
 import { runAction, type ActionResult } from "@/server/settings/run";
-import { griplyIo } from "./io";
+import { assertGriplyOn, griplyIo, griplyOn } from "./io";
 import {
   disconnectGriply,
   griplyOverview,
   griplyStatus,
+  griplyTasks,
   handOverToGriply,
   startGriplyConnect,
   type GriplyStatus,
@@ -44,7 +45,8 @@ export interface GriplyAreaView {
 
 /** The Griply side of one Kortex life area (matched by name), for the rail of the area's page. */
 export async function getGriplyArea(key: string, labels: string[] = []): Promise<ActionResult<GriplyAreaView>> {
-  return runAction("griply area", async ({ userId }) => {
+  return runAction("griply area", async ({ client, userId }) => {
+    if (!(await griplyOn({ client, userId }))) return { state: "off" as const, area: null };
     const io = griplyIo();
     const status = await griplyStatus(io, userId);
     if (status.state !== "connected") return { state: status.state, area: null };
@@ -57,6 +59,7 @@ const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 /** "An Griply geben": creates the task in Griply and marks it as handed over here. */
 export async function sendTaskToGriply(actionId: string): Promise<ActionResult<{ exported_at: string; external_ref: string }>> {
   return runAction("griply hand over", async ({ client, userId }) => {
+    await assertGriplyOn({ client, userId });
     if (!isUuid(actionId)) throw new Error(t("Task not found"));
     const { data: task, error } = await client
       .from("action_items")
@@ -70,6 +73,20 @@ export async function sendTaskToGriply(actionId: string): Promise<ActionResult<{
     const patch = { exported_at: new Date().toISOString(), external_ref: GRIPLY_REF(id) };
     const { error: saveError } = await client.from("action_items").update(patch).eq("user_id", userId).eq("id", actionId);
     if (saveError) throw new Error(saveError.message);
+    // The task moved to Griply: it leaves its own column here (the row keeps only the reference and title).
+    // Separate and tolerant, because column_id needs migration 20261128400100.
+    await client.from("action_items").update({ column_id: null }).eq("user_id", userId).eq("id", actionId).then(() => undefined, () => undefined);
     return patch;
+  });
+}
+
+/** Live state of handed-over tasks for the board's "In Griply" lane (five-minute cache). Empty while Griply is off or not connected. */
+export async function getGriplyTasks(refs: string[]): Promise<ActionResult<Record<string, GriplyLiveTask>>> {
+  return runAction("griply tasks", async ({ client, userId }) => {
+    if (!(await griplyOn({ client, userId }))) return {};
+    const io = griplyIo();
+    if ((await griplyStatus(io, userId)).state !== "connected") return {};
+    const live = await griplyTasks(io, userId, refs.filter((r) => typeof r === "string").slice(0, 200));
+    return Object.fromEntries(live);
   });
 }

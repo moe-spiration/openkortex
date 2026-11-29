@@ -40,6 +40,8 @@ Existing objects (type: title): {{EXISTING_OBJECTS}}
 
 11. "mentions": Only for content type "video" or "podcast": books and tools the speakers explicitly recommend or discuss at length (max 8): { "name": exact title or product name, "kind": "book" | "tool" }. For a tool that matches an existing object above use exactly that object's title. Otherwise an empty array.
 
+12. "filing": Only for a file the user dropped in (content type "pdf", "image", "email", "voice" or a receipt), else null. What a clerk would write on the folder tab, read only from the content: { "document_date": the date OF the document (invoice, letter, contract, photo) as YYYY-MM-DD or null, never today's date; "kind": one word for what it is, in the language of the content (e.g. "Rechnung", "Police", "Brief", "Vertrag", "Kontoauszug", "Invoice", "Letter"), or null; "counterparty": the company, authority or person on the other side (sender, shop, insurer), short form without legal suffix, or null; "subject": what it is about in at most six words, without the date, kind or counterparty, or null }. Invent nothing.
+
 Return only the JSON object.`;
 
 /** Default output language of a German account (the original); `defaultOutputLanguage()` follows the user. */

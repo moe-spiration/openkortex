@@ -28,25 +28,44 @@ export function InboxRuhe() {
   const act = useEntryActions();
   const live = d.auth === "live";
 
-  const running: { key: string; title: string; step: string; pct: number; done: boolean }[] = [
+  const running: { key: string; title: string; step: string; pct: number; done: boolean; failed?: boolean }[] = [
     ...a.caps.map((c, i) => ({ key: `c${i}`, title: c.title, step: c.step, pct: 18, done: false })),
     ...(live
-      ? d.jobs.map((j) => ({ key: j.id, title: j.title, step: j.step, pct: j.pct, done: false }))
+      ? d.jobs.map((j) => ({ key: j.id, title: j.title, step: j.step, pct: j.pct, done: false, failed: j.failed }))
       : INBOX_JOBS.map((j, i) => {
           const v = a.inboxP[i] ?? 0;
           return { key: j.title, title: j.title, step: j.steps[v >= 100 ? 2 : v > 50 ? 1 : 0]!, pct: v, done: v >= 100 };
         })),
   ];
-  const active = live ? d.jobs.length + a.caps.length : a.activeCount;
+  const active = live ? d.jobs.filter((j) => !j.failed).length + a.caps.length : a.activeCount;
+  const retry = (id: string, title: string) =>
+    void d.retryJob(id).then((err) => a.say(err ? t("“{title}” could not be queued again: {error}", { title, error: err }) : t("“{title}” is being processed again", { title })));
 
   return (
     <ScreenScroll flush padTop={0}>
       <RuheLocBar title={t("Inbox")} />
 
       <GroupHead label={t("In progress")} count={active || undefined} />
-      {running.map((r, i) => (
-        <RRow key={r.key} first={i === 0} lead={<StatusRing state={r.done ? "done" : r.pct > 0 ? "progress" : "running"} progress={r.pct / 100} size={18} />} title={r.title} sub={r.step} meta={r.done ? undefined : `${Math.round(r.pct)} %`} />
-      ))}
+      {running.map((r, i) =>
+        r.failed ? (
+          <RRow
+            key={r.key}
+            first={i === 0}
+            lead={<StatusRing state="error" size={18} />}
+            title={r.title}
+            sub={r.step}
+            subColor={th.crit}
+            trailing={
+              <View style={{ flexDirection: "row", gap: 4 }}>
+                <RButton variant="secondary" size="sm" label={t("Retry")} onPress={() => retry(r.key, r.title)} />
+                <RButton variant="ghost" size="sm" label={t("Delete")} onPress={() => act.remove([r.key])} />
+              </View>
+            }
+          />
+        ) : (
+          <RRow key={r.key} first={i === 0} lead={<StatusRing state={r.done ? "done" : r.pct > 0 ? "progress" : "running"} progress={r.pct / 100} size={18} />} title={r.title} sub={r.step} meta={r.done ? undefined : `${Math.round(r.pct)} %`} />
+        ),
+      )}
       {a.pendingCount > 0 && (
         <RRow
           first={!running.length}

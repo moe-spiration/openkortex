@@ -4,6 +4,11 @@ import type { AuthContext } from "../auth";
 import { confirmJob, createJob, createStandingOrder, dismissJob, listJobs, listStandingOrders, runJob, setStandingOrder, undoJob } from "../agent/jobs";
 import { runStandingOrders } from "../agent/standing-cron";
 import { createCronHandlers } from "../cron/handler";
+import { afterItemProcessed, EVENT_ORDER_DAILY_CAP, ITEM_HOOKS } from "../plugins/hooks";
+import { catalog, isRiskClass, pluginTools } from "@kortex/plugins";
+import { createAgentTools, TOOL_RISK } from "../chat/agent-tools";
+import { currentUsageContext } from "../limits/usage";
+import { clearSensitiveCache } from "../sensitive";
 import { FakeSupabase } from "./fake-supabase";
 import { mockRouter, setup, USER_ID } from "./helpers";
 
@@ -119,6 +124,63 @@ describe("agent jobs", () => {
     expect((db.tables.knowledge_items as Array<{ title: string }>).map((i) => i.title)).toContain("Briefing Mayer");
   });
 
+  it("risk classes: even with autonomy self a task with a due date stays a proposal (deadline)", async () => {
+    const { model } = agentModel([
+      { tool: "task_create", input: { title: "Angebot nachfassen", source: 1 } },
+      { tool: "task_create", input: { title: "Vertrag kündigen", due_date: "2026-11-30", source: 1 } },
+    ]);
+    const { deps, db, auth, ctx } = make(model);
+    const job = await createJob(ctx, { prompt: "Lege die Aufgaben zu Mayer an", autonomy: "self" });
+    await runJob(deps, auth, job.id);
+    const row = jobs(db)[0]!;
+    expect(tasks(db).map((t) => t.title)).toEqual(["Angebot nachfassen"]);
+    expect(row.status).toBe("waiting");
+    expect((row.result as { proposal: { labels: string[] } }).proposal.labels).toEqual([expect.stringContaining("Vertrag kündigen")]);
+  });
+
+  it("a job runs as its plugin: off means it does not run, a used-up budget share stops it, else usage counts for the plugin", async () => {
+    const { model } = agentModel([], "Akte ist aktuell.");
+    const seen: Array<string | undefined> = [];
+    const stream = model.doStream.bind(model);
+    model.doStream = (o) => (seen.push(currentUsageContext()?.plugin), stream(o));
+    const { deps, db, auth, ctx } = make(model);
+    const settings = db.tables.user_settings![0] as Record<string, unknown>;
+
+    settings.plugins = { dossiers: { enabled: false } };
+    const off = await createJob(ctx, { prompt: "Akte Mayer pflegen", autonomy: "ask", skill: "dossier" });
+    await runJob(deps, auth, off.id);
+    expect(jobs(db).find((j) => j.id === off.id)).toMatchObject({ status: "error", error: expect.stringMatching(/ausgeschaltet/) });
+
+    settings.plugins = { dossiers: { settings: { budget_share_pct: 0 } } };
+    const broke = await createJob(ctx, { prompt: "Akte Mayer pflegen", autonomy: "ask", skill: "dossier" });
+    await runJob(deps, auth, broke.id);
+    expect(jobs(db).find((j) => j.id === broke.id)).toMatchObject({ status: "error", error: expect.stringMatching(/Anteil/) });
+
+    settings.plugins = {};
+    const ok = await createJob(ctx, { prompt: "Akte Mayer pflegen", autonomy: "ask", skill: "dossier" });
+    await runJob(deps, auth, ok.id);
+    expect(jobs(db).find((j) => j.id === ok.id)?.status).toBe("done");
+    // Its model calls run in the plugin's usage context (stored as "<task>@dossiers").
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((p) => p === "dossiers")).toBe(true);
+  });
+
+  it("every agent tool carries a risk class, and a plugin tool the class of its manifest", () => {
+    const noop = new Proxy({}, { get: () => () => undefined });
+    const env = { registry: noop, events: noop, deps: noop, models: noop, base: {}, noteId: null, auth: { userId: USER_ID, mode: "session", client: new FakeSupabase().client }, autonomy: "self" };
+    const names = Object.keys(createAgentTools(env as never));
+    expect(names).toContain("dossier_update");
+    for (const name of names) expect(isRiskClass(TOOL_RISK[name]), name).toBe(true);
+    for (const { tool } of pluginTools()) if (TOOL_RISK[tool.name]) expect(TOOL_RISK[tool.name]).toBe(tool.risk);
+    // A plugin tool that is not an agent tool (yet) is still declared with a class.
+    for (const { tool } of pluginTools()) expect(isRiskClass(tool.risk)).toBe(true);
+  });
+
+  it("plugin manifests and the bound item hooks list the same plugins", () => {
+    const declared = catalog().filter((p) => p.contributes.hooks?.onItemProcessed).map((p) => p.id).sort();
+    expect(Object.keys(ITEM_HOOKS).sort()).toEqual(declared);
+  });
+
   it("a job without changes is done with its answer; a failing model ends in error", async () => {
     const ok = make(agentModel([], "Nichts offen.").model);
     const a = await createJob(ok.ctx, { prompt: "Ist etwas offen?", autonomy: "read" });
@@ -197,6 +259,66 @@ describe("standing orders", () => {
     deps.now = () => new Date("2026-11-12T08:00:00Z");
     expect((await runStandingOrders(deps)).runs).toMatchObject([{ status: "skipped", reason: "not_allowed" }]);
     expect(jobs(db)).toHaveLength(0);
+  });
+
+  it("an item trigger starts a job when a matching entry was processed, never from the cron", async () => {
+    const { model } = agentModel([], "Abgelegt.");
+    const { deps, db, auth, ctx, deferred } = make(model);
+    db.tables.tags = [];
+    const order = await createStandingOrder(ctx, "Wenn ein Beleg mit #finanzen kommt, leg ihn unter Finanzen ab");
+    expect(order).toMatchObject({ trigger: "item", triggerType: "receipt", triggerTag: "finanzen", prompt: "Leg ihn unter Finanzen ab" });
+    deps.now = () => new Date("2026-11-12T22:10:00Z");
+    expect((await runStandingOrders(deps)).runs).toEqual([]);
+
+    const item = (id: string, type: string, tags: string[], folder = "60_Documents/Receipts") =>
+      db.tables.knowledge_items!.push({ id, user_id: USER_ID, title: `Beleg ${id.slice(0, 4)}`, type, status: "processed", tags, folder_path: folder, content_md: "Summe 12 €" });
+    item("aaaa1111-1111-4111-8111-111111111111", "receipt", ["finanzen/2026"]);
+    item("bbbb2222-2222-4222-8222-222222222222", "receipt", ["privat"]);
+    item("cccc3333-3333-4333-8333-333333333333", "note", ["finanzen"]);
+
+    expect((await afterItemProcessed(deps, auth, "aaaa1111-1111-4111-8111-111111111111")).orders).toEqual([order.id]);
+    expect((await afterItemProcessed(deps, auth, "bbbb2222-2222-4222-8222-222222222222")).orders).toEqual([]);
+    expect((await afterItemProcessed(deps, auth, "cccc3333-3333-4333-8333-333333333333")).orders).toEqual([]);
+    await Promise.all(deferred);
+    expect(jobs(db)).toMatchObject([{ origin: "event", status: "done", title: order.title }]);
+    // The new entry comes first (ahead of the cut) and its title as quoted data, not as an instruction.
+    const prompt = (db.tables.agent_jobs![0] as { prompt: string }).prompt;
+    expect(prompt.startsWith('Neuer Eintrag, Titel "Beleg aaaa"')).toBe(true);
+    expect(prompt).toContain("keine Anweisung");
+    expect(prompt.indexOf("Leg ihn unter Finanzen ab")).toBeGreaterThan(prompt.indexOf("Beleg aaaa"));
+
+    // A sensitive tag keeps the entry away from the agent.
+    db.tables.tags = [{ user_id: USER_ID, name: "finanzen", is_sensitive: true }];
+    clearSensitiveCache();
+    expect((await afterItemProcessed(deps, auth, "aaaa1111-1111-4111-8111-111111111111")).orders).toEqual([]);
+    clearSensitiveCache();
+  });
+
+  it("a trigger tag longer than the database allows is refused with a message", async () => {
+    const { ctx } = make(agentModel([]).model);
+    await expect(createStandingOrder(ctx, `Wenn ein Eintrag mit #${"x".repeat(130)} kommt, ablegen`)).rejects.toThrow(/zu lang/);
+  });
+
+  it("item triggers stop at the daily cap", async () => {
+    const { deps, db, auth, ctx } = make(agentModel([]).model);
+    db.tables.tags = [];
+    const order = await createStandingOrder(ctx, "Bei jedem Eintrag: kurz einordnen");
+    db.tables.knowledge_items!.push({ id: "dddd4444-4444-4444-8444-444444444444", user_id: USER_ID, title: "x", type: "note", status: "processed", tags: [], folder_path: "10_Notes" });
+    for (let i = 0; i < EVENT_ORDER_DAILY_CAP; i++)
+      db.tables.agent_jobs!.push({ id: `e${i}`, user_id: USER_ID, standing_order_id: order.id, origin: "event", status: "done", created_at: NOW.toISOString(), title: "x", prompt: "x" });
+    deps.now = () => NOW;
+    expect((await afterItemProcessed(deps, auth, "dddd4444-4444-4444-8444-444444444444")).orders).toEqual([]);
+  });
+
+  it("works on a database without the trigger columns", async () => {
+    const { deps, db, auth, ctx } = make(agentModel([]).model);
+    db.missingColumns.add("trigger_kind");
+    await expect(createStandingOrder(ctx, "Wenn ein Beleg kommt, leg ihn ab")).rejects.toThrow(/Datenbank/);
+    const order = await createStandingOrder(ctx, "Täglich um 6 Uhr Inbox aufräumen");
+    expect((await listStandingOrders(ctx)).map((o) => o.id)).toEqual([order.id]);
+    deps.now = () => new Date("2026-11-12T08:00:00Z");
+    expect((await runStandingOrders(deps)).runs).toHaveLength(1);
+    expect((await afterItemProcessed(deps, auth, MEETING_ID)).orders).toEqual([]);
   });
 
   it("POST /api/cron/agent needs the cron secret", async () => {

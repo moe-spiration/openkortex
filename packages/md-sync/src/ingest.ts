@@ -4,6 +4,7 @@ import type { IngestContext, IngestResult, RawIngestInput, UsageLedger } from "@
 import {
   connectorForType,
   isConnectorEnabled,
+  isSensitive,
   placementDecision,
   placementOf,
   thresholdOf,
@@ -272,6 +273,13 @@ export class VaultIngestor extends EventEmitter<IngestorEvents> {
     if (!isConnectorEnabled(connector, settings?.enabled_connectors)) {
       this.log.info("ai ingest skipped: connector switched off", { id: row.id, connector });
       return `connector ${connector} is switched off`;
+    }
+    // Sensitive folder or tag: no model call, no summary, tags or embeddings. Throws when the marks
+    // cannot be read, which counts as a failed attempt (retried), never as "not sensitive".
+    const sensitive = await this.opts.store.sensitiveSets?.();
+    if (sensitive && isSensitive(row, sensitive)) {
+      this.log.info("ai ingest skipped: sensitive folder or tag", { id: row.id });
+      return "sensitive folder or tag";
     }
     const budget = await this.opts.ledger?.status();
     if (budget?.exceeded) {

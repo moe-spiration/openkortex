@@ -18,7 +18,7 @@ import { optionLabel } from "@/lib/typed/fields";
 import { todayIso } from "@/lib/date/today";
 import { countLinkedContext } from "@/lib/shell/linked-context";
 import { useNotes } from "@/lib/notes/store";
-import { useSettings } from "@/lib/settings/store";
+import { usePlugins, useSettings } from "@/lib/settings/store";
 import { useCapture } from "@/lib/shell/capture";
 import type { CaptureTypeHint } from "@/lib/shell/capture-core";
 import { fmtSec } from "@/lib/shell/copilot";
@@ -63,7 +63,7 @@ import { useAsk } from "./useAsk";
 import { LiveWave } from "./Wave";
 import { LiveMeetingChip } from "@/components/meeting/LiveMeetingChip";
 import { usePathname, useRouter } from "next/navigation";
-import { AGENT_SKILL_INFO, skillOfCommand } from "@/lib/agent-skills";
+import { commandOff, skillOfCommand, type SkillId } from "@/lib/agent-skills";
 import { parseStandingOrder } from "@/lib/agent-jobs";
 import { AGENT_JOB_EVENT, AGENT_ORDER_EVENT, putAgentJob, useAgentJobs } from "@/lib/shell/agent-jobs-store";
 import { addStandingOrder, startAgentJob } from "@/server/agent/actions";
@@ -90,7 +90,7 @@ const OBJECT_KIND: Record<string, string> = {
   person: msg("Person"),
   project: msg("Project"),
   organization: msg("Organization"),
-  concept: msg("Concept"),
+  concept: msg("Topic"),
   tool: msg("Tool"),
   asset: msg("Asset"),
   goal: msg("Goal"),
@@ -168,6 +168,7 @@ export function Footbar({
     drawer,
   } = shell;
   const { local } = useSettings();
+  const plugins = usePlugins();
   const ruhe = useLook() === "ruhe";
   // Kontext (Ruhe): with an entry open, captures to the inbox link it; the Ziel-Chip shows its title. Off per entry.
   const [ctxOff, setCtxOff] = useState<string | null>(null);
@@ -194,7 +195,7 @@ export function Footbar({
   }, [desktopRec.available, desktopRec.recording, refreshStatus]);
   /** Starts a job in the background and shows it on the agent's page. */
   const startJob = useCallback(
-    async (prompt: string, skill?: (typeof AGENT_SKILL_INFO)[number]["id"]) => {
+    async (prompt: string, skill?: SkillId) => {
       if (!copilotChat.live) return showToast(t("The agent needs an account (not available in mock mode)"));
       const r = await startAgentJob({ prompt, autonomy: copilotChat.autonomy, ...(skill ? { skill } : {}) });
       if (!r.ok) return showToast(t("The agent could not start: {error}", { error: r.error }));
@@ -463,7 +464,7 @@ export function Footbar({
   }, [copilotChat.scope.itemId, ghostItems]);
   const rows: ListRow[] = useMemo(() => {
     if (cmdOpen) {
-      const list = filterCommands(prompt);
+      const list = filterCommands(prompt).filter((c) => !commandOff(c.id, plugins.resolved));
       // In "Fragen" the agent's skills come first, in "Festhalten" the capture commands.
       const skillFirst = (c: OrbitCommand) => (skillOfCommand(c.id) ? 0 : 1);
       const sorted = cmode === "ask" ? [...list].sort((a, b) => skillFirst(a) - skillFirst(b)) : list;
@@ -482,7 +483,7 @@ export function Footbar({
       ALL_ITEMS.flatMap((n) => n.tags),
       mention.query,
     ).map((t) => ({ key: t, label: "#" + t, help: "Hashtag", render: "tag" as const, insert: "#" + t }));
-  }, [cmdOpen, prompt, mention, mentionPool, cmode]);
+  }, [cmdOpen, prompt, mention, mentionPool, cmode, plugins]);
   const listOpen = rows.length > 0;
   const activeRow = Math.min(active, Math.max(0, rows.length - 1));
   useEffect(() => setActive((a) => (rows[a] && !rows[a]!.disabled ? a : Math.max(0, nextEnabled(rows, -1, 1)))), [rows]);
@@ -594,6 +595,15 @@ export function Footbar({
         return;
       case "objekt":
         return;
+      case "entscheidung": {
+        // Decision journal: the decision opens at once; options, assumptions and confidence are its properties.
+        if (!arg) return insertCommand(c);
+        clearField();
+        const { item } = notes.createDecision(arg);
+        openNote(item.id);
+        showToast(t("Decision saved: Kortex asks after 3 and 6 months how it turned out"));
+        return;
+      }
       default: {
         // Agent skills (/briefing, /recherche …): the request goes to the copilot with the skill set.
         const skill = COMMAND_SKILL[c.id];
@@ -640,7 +650,7 @@ export function Footbar({
   const send = () => {
     if (cmdOpen) {
       const parsed = parseCommand(prompt);
-      if (parsed) runCommand(parsed.command, parsed.arg);
+      if (parsed && !commandOff(parsed.command.id, plugins.resolved)) runCommand(parsed.command, parsed.arg);
       else pickRow(rows[activeRow]);
       return;
     }

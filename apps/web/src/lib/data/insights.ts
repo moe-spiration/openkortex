@@ -16,6 +16,10 @@ import {
 import { computeLife } from "@/server/life/compute";
 import type { LifeSource } from "@/server/life/source";
 import { readInsights, writeInsight, type InsightRow } from "@/server/life/state";
+import { isSensitive } from "@kortex/db";
+import { sensitiveSets } from "@/server/sensitive";
+import { pluginsFor } from "@/server/plugins/state";
+import { TWIN_PLUGIN } from "@kortex/plugins";
 import { runData, sourceFor, type DataCtx, type DataResult } from "./run";
 
 /*
@@ -54,13 +58,16 @@ const cacheOf = (row: InsightRow | undefined): (ImpulseCache & { hash: string | 
 };
 
 async function prepare(ctx: DataCtx) {
-  const [src, vault, rows] = await Promise.all([
+  const [src, vault, rows, sensitive, plugins] = await Promise.all([
     sourceFor(ctx),
     vaultFacts(ctx.client, ctx.userId),
     readInsights(ctx.client, ctx.userId, "impulses"),
+    sensitiveSets(ctx),
+    pluginsFor(ctx, ctx.now),
   ]);
   const life = computeLife(src);
-  const input = buildImpulseInput(src, life);
+  // The impulses are written by a model: entries in sensitive folders or with sensitive tags stay out.
+  const input = buildImpulseInput({ ...src, items: src.items.filter((i) => !isSensitive({ folder_path: i.folder, tags: i.tags }, sensitive)) }, life);
   return {
     src,
     vault,
@@ -68,6 +75,8 @@ async function prepare(ctx: DataCtx) {
     input,
     hash: inputHash(input),
     cache: cacheOf(rows.find((r) => r.key === "")),
+    // The digital twin replaces the impulses: while it is on they are neither shown nor generated.
+    twin: plugins.enabled(TWIN_PLUGIN),
   };
 }
 
@@ -79,6 +88,7 @@ function impulsesState(
   counts: Record<string, number>,
   now: Date,
 ): Impulses {
+  if (p.twin) return { recommendations: [], top: [], impulses: "twin", basis: basisLine(counts, null, src.timeZone) };
   if (p.input.items.length < MIN_ITEMS && !p.cache)
     return {
       recommendations: [],
@@ -117,7 +127,7 @@ export async function refreshImpulses(force = false): Promise<DataResult<Impulse
   return runData("refreshImpulses", async (ctx) => {
     const p = await prepare(ctx);
     const { counts } = computeInsights(p.src, p.vault, ctx.now);
-    if (p.input.items.length < MIN_ITEMS) return impulsesState(p.src, p, counts, ctx.now);
+    if (p.twin || p.input.items.length < MIN_ITEMS) return impulsesState(p.src, p, counts, ctx.now);
     if (
       !force &&
       p.cache &&

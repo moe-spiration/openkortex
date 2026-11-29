@@ -18,18 +18,22 @@ import type {
   BrainTask,
   EnrichableRepository,
   EnrichmentPatch,
+  FileHit,
+  FileSearchParams,
   ItemPatch,
+  ListFilter,
   NewChunk,
   NewItem,
   NewTask,
   OrganizerSnapshot,
+  SaveOptions,
   SaveResult,
   SearchHit,
   SearchParams,
   TaskFilter,
   TaskPatch,
 } from "./repository";
-import { candidateOf } from "./repository";
+import { candidateOf, DuplicateRefusedError } from "./repository";
 import { isUnread } from "./reading";
 import {
   applyMetadataPatch,
@@ -73,8 +77,14 @@ export class InMemoryBrainRepository implements EnrichableRepository {
   readonly chunks = new Map<string, NewChunk[]>();
   /** knowledge_items.entities by item id (not part of BrainItem). */
   readonly entities = new Map<string, string[]>();
+  /** File memory index (tests): hits with a text to match and a sensitive flag. */
+  readonly files: Array<FileHit & { text?: string; source: string; sensitive?: boolean }> = [];
   /** Embeddings handed to `search`, so tests can assert the hybrid path was used. */
   readonly seenEmbeddings: (readonly number[] | null)[] = [];
+  /** user_settings.plugins (packages/plugins); {} = every plugin at its default. */
+  plugins: unknown = {};
+  /** kortex.user_insights payloads by `${kind}:${key}`. */
+  readonly insights = new Map<string, unknown>();
 
   constructor(private readonly now: () => Date = () => new Date()) {
     for (const path of SYSTEM_FOLDER_PATHS) this.folders.add(path);
@@ -82,6 +92,29 @@ export class InMemoryBrainRepository implements EnrichableRepository {
 
   private ts() {
     return this.now().toISOString();
+  }
+
+  async searchFiles(p: FileSearchParams): Promise<FileHit[]> {
+    const terms = tokenize(p.query);
+    return this.files
+      .filter((f) => !f.sensitive)
+      .filter((f) => (!p.source || f.source === p.source) && (!p.year || f.mtime?.startsWith(String(p.year))) && (!p.tier || f.tier >= p.tier))
+      .filter((f) => !terms.length || terms.some((term) => `${f.name} ${f.description ?? ""} ${f.text ?? ""}`.toLowerCase().includes(term)))
+      .slice(0, p.limit)
+      .map((f) => ({
+        file_id: f.file_id,
+        ref: f.ref,
+        name: f.name,
+        ext: f.ext,
+        kind: f.kind,
+        description: f.description,
+        size_bytes: f.size_bytes,
+        mtime: f.mtime,
+        tier: f.tier,
+        online_only: f.online_only,
+        entry_id: f.entry_id,
+        snippet: f.snippet,
+      }));
   }
 
   async search(params: SearchParams): Promise<SearchHit[]> {
@@ -284,7 +317,7 @@ export class InMemoryBrainRepository implements EnrichableRepository {
     return item;
   }
 
-  async saveItem(input: NewItem): Promise<SaveResult> {
+  async saveItem(input: NewItem, opts: SaveOptions = {}): Promise<SaveResult> {
     const known = [...new Set([...this.items.values()].flatMap((i) => i.tags))];
     const snapped = { ...input, tags: snapTags(input.tags ?? [], known) };
     const candidate = candidateOf(snapped);
@@ -300,6 +333,7 @@ export class InMemoryBrainRepository implements EnrichableRepository {
     );
     const hit = findDuplicateIn(rows, candidate, keys);
     if (!hit) return { item: await this.createItem(snapped), duplicate: null };
+    if (opts.mayMerge && !opts.mayMerge(hit.item)) throw new DuplicateRefusedError();
     const patch = planMerge(hit.item, candidate, keys, this.now());
     const item = this.items.get(hit.item.id) as BrainItem;
     const next: BrainItem = {
@@ -358,6 +392,24 @@ export class InMemoryBrainRepository implements EnrichableRepository {
     const created = !this.folders.has(folderPath);
     for (const path of folderChain(folderPath)) this.folders.add(path);
     return { folder_path: folderPath, created };
+  }
+
+  async pluginsState() {
+    return this.plugins;
+  }
+
+  async insight(kind: string, key: string) {
+    return this.insights.get(`${kind}:${key}`) ?? null;
+  }
+
+  async listItems(f: ListFilter) {
+    return [...this.items.values()]
+      .filter((i) => i.status !== "archived")
+      .filter((i) => !f.folderPath || i.folder_path === f.folderPath)
+      .filter((i) => !f.type || i.type === f.type)
+      .filter((i) => !f.since || i.updated_at >= f.since)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .slice(0, Math.min(Math.max(f.limit, 1), 100));
   }
 
   async folderIndex() {

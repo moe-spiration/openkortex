@@ -2,14 +2,17 @@ import { duePeriod, type LocalMoment } from "@/lib/agent-jobs";
 import type { AuthContext } from "../auth";
 import { localTime, weekKey } from "../cron/digest";
 import type { ServerDeps } from "../deps";
+import { inChunks } from "../id-chunks";
 import { budgetStatus } from "../limits/usage";
-import { createJob, runJob, toOrderView } from "./jobs";
+import { createJob, missingColumn, runJob, toOrderView } from "./jobs";
 
 /*
  * Standing orders, run by the hourly server cron (POST /api/cron/agent, and along with
  * POST /api/cron/digest so no extra scheduled task is needed). For every enabled order whose time
  * has come it claims the period (`last_period`), queues a job and runs it with the service role,
- * filtered by the order's user. One run per order and day (daily) or week (weekly).
+ * filtered by the order's user. One run per order and day (daily) or week (weekly). Orders with an
+ * item trigger ("when a receipt arrives") are never run here; ingest starts them
+ * (server/plugins/hooks.ts).
  */
 
 const ORDER_COLUMNS = "id,user_id,title,prompt,skill,cadence,hour,weekday,autonomy,enabled,last_period" as const;
@@ -32,16 +35,23 @@ export async function runStandingOrders(deps: ServerDeps, opts: { limit?: number
   const svc = deps.clients.service();
   const now = deps.now();
   const at = localMoment(now, deps.env.raw.KORTEX_TIMEZONE?.trim() || "Europe/Berlin");
-  const { data, error } = await svc.from("agent_standing_orders").select(ORDER_COLUMNS).eq("enabled", true).lte("hour", at.hour).limit(500);
+  const load = (cols: string) => svc.from("agent_standing_orders").select(cols).eq("enabled", true).lte("hour", at.hour).limit(500);
+  let { data: loaded, error } = await load(`${ORDER_COLUMNS},trigger_kind`);
+  if (error && missingColumn(error)) ({ data: loaded, error } = await load(ORDER_COLUMNS));
   if (error) throw new Error(`cron agent: load orders: ${error.message}`);
-  const due = (data ?? []).flatMap((row) => {
+  type Row = { id: string; user_id: string; title: string; prompt: string; skill: string | null; cadence: string; hour: number; weekday: number | null; autonomy: string; enabled: boolean; last_period: string | null; trigger_kind?: string | null };
+  const data = ((loaded ?? []) as unknown as Row[]).filter((row) => row.trigger_kind !== "item");
+  const due = data.flatMap((row) => {
     const period = duePeriod(toOrderView(row), at);
     return period ? [{ row, period }] : [];
   });
   const runs: StandingRun[] = [];
   if (!due.length) return { ok: true, checked: data?.length ?? 0, runs };
 
-  const { data: allowed, error: aErr } = await svc.from("allowed_users").select("user_id").in("user_id", [...new Set(due.map((d) => d.row.user_id))]);
+  const { data: allowed, error: aErr } = await inChunks(
+    due.map((d) => d.row.user_id as string),
+    (slice) => svc.from("allowed_users").select("user_id").in("user_id", slice),
+  );
   if (aErr) throw new Error(`cron agent: load allowlist: ${aErr.message}`);
   const allowedIds = new Set((allowed ?? []).map((a) => a.user_id as string));
 

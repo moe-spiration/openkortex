@@ -200,3 +200,35 @@ export function createdTaskId(result: unknown): { id: string } | { error: string
   if (id && first.created !== false) return { id };
   return { error: str(first.reason) ?? str(first.error) ?? str(json.error) ?? "no id" };
 }
+
+/** One task as Griply has it now, for the "In Griply" lane of the board. */
+export interface GriplyLiveTask {
+  title: string;
+  done: boolean;
+  due: string | null;
+}
+
+/**
+ * The answer of get_tasks ({ tasks, notFoundIds, ... }), keyed by "griply:<id>". Field names are read
+ * loosely (name or title, completed or done, date/dueDate/deadline), so a changed answer only loses
+ * the field, never the board.
+ */
+export function parseGriplyTasks(result: unknown): Map<string, GriplyLiveTask> {
+  const json = rec(toolJson(result));
+  const out = new Map<string, GriplyLiveTask>();
+  for (const task of list(json.tasks ?? json.items ?? json.results)) {
+    const id = str(task.id);
+    const title = str(task.name) ?? str(task.title);
+    if (!id || !title) continue;
+    const due = str(task.date) ?? str(task.dueDate) ?? str(task.due) ?? str(task.deadline) ?? null;
+    out.set(GRIPLY_REF(id), {
+      title,
+      done: task.completed === true || task.done === true || str(task.status) === "completed",
+      due: due && /^\d{4}-\d{2}-\d{2}/.test(due) ? due.slice(0, 10) : null,
+    });
+  }
+  return out;
+}
+
+/** The Griply id inside a reference ("griply:<id>"), or null for another tool's reference. */
+export const griplyIdOf = (ref: string | null | undefined): string | null => (ref?.startsWith("griply:") ? ref.slice(7) || null : null);

@@ -29,6 +29,7 @@ export function parseGraphQuery(params: URLSearchParams | Record<string, string 
     sinceDays: SINCE_CHOICES.includes(since) ? since : null,
     semantic: get("semantic") !== "0",
     limit: Number.isFinite(limit) && limit >= 50 ? Math.min(Math.floor(limit), GRAPH_LIMIT_MAX) : DEFAULT_GRAPH_QUERY.limit,
+    center: get("center") === "twin" ? "twin" : null,
   };
 }
 
@@ -40,5 +41,6 @@ export function graphQueryString(q: GraphQuery): string {
   if (q.sinceDays) p.set("since", String(q.sinceDays));
   if (!q.semantic) p.set("semantic", "0");
   if (q.limit !== DEFAULT_GRAPH_QUERY.limit) p.set("limit", String(q.limit));
+  if (q.center) p.set("center", q.center);
   return p.toString();
 }

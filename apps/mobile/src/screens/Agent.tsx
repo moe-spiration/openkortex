@@ -167,7 +167,7 @@ function JobCard({ job, now, report }: { job: JobView; now: Date; report: (error
           <T size={14} lh={20} weight={500} numberOfLines={open ? 3 : 1}>
             {job.title}
           </T>
-          <Help numberOfLines={1}>{`${status} · ${when(job.finishedAt ?? job.startedAt ?? job.createdAt)}${job.origin === "standing" ? ` · ${t("Standing order")}` : ""}`}</Help>
+          <Help numberOfLines={1}>{`${status} · ${when(job.finishedAt ?? job.startedAt ?? job.createdAt)}${(job.origin === "standing" || job.origin === "event") ? ` · ${t("Standing order")}` : ""}`}</Help>
         </View>
         <Icon name="chev" size={12} color={th.textMuted} rotate={open ? 90 : 0} />
       </Pressable>

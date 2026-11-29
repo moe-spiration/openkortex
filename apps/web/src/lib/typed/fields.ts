@@ -50,6 +50,12 @@ const LABELS: Record<string, string> = {
   tax: msg("Tax"),
   variables: msg("Variables"),
   use_case: msg("Use case"),
+  options: msg("Options"),
+  assumptions: msg("Assumptions"),
+  expectation: msg("Expectation"),
+  confidence: msg("Confidence (0–100)"),
+  decided_at: msg("Decided on"),
+  review_dates: msg("Review on"),
 };
 
 const OPTION_LABELS: Record<string, () => string> = {
@@ -94,7 +100,7 @@ function kindOf(key: string, raw: Node): Omit<TypedField, "key" | "label"> | nul
     case "number":
       return { kind: "number", ...(n!.minValue != null && Number.isFinite(n!.minValue) ? { min: n!.minValue } : {}), ...(n!.maxValue != null && Number.isFinite(n!.maxValue) ? { max: n!.maxValue } : {}) };
     case "string":
-      if (key === "date") return { kind: "date" };
+      if (key === "date" || key === "decided_at") return { kind: "date" };
       return { kind: (n!.maxLength ?? 0) > 500 ? "longtext" : "text" };
     case "array":
       return defType(n!.def?.element) === "string" ? { kind: "list" } : null;

@@ -17,7 +17,8 @@ import {
   type DomainObjectType,
 } from "@kortex/db";
 import { OBJECT_FIELDS } from "./objects";
-import { brand } from "@kortex/i18n";
+import { brand, withLocale } from "@kortex/i18n";
+import type { KortexPlugin } from "@kortex/plugins";
 
 /** Id that `brain_get_item` accepts instead of a uuid to return this guide. */
 export const AGENTS_GUIDE_ID = "agents.md";
@@ -61,7 +62,7 @@ export const SYSTEM_FOLDER_GUIDE: Record<
   "70_Objects/People": { holds: "People.", types: "person" },
   "70_Objects/Projects": { holds: "Projects.", types: "project" },
   "70_Objects/Organizations": { holds: "Companies, teams, institutions.", types: "organization" },
-  "70_Objects/Concepts": { holds: "Ideas, methods, mental models.", types: "concept" },
+  "70_Objects/Concepts": { holds: "Topics: ideas, methods and areas the user follows (topic pages).", types: "concept" },
   "70_Objects/Tools": { holds: "Software, services, devices in use.", types: "tool" },
   "70_Objects/Assets": { holds: "Things the user owns or tracks.", types: "asset" },
   "70_Objects/Goals": { holds: "Goals with timeframe and progress.", types: "goal" },
@@ -82,7 +83,19 @@ export const SYSTEM_FOLDER_GUIDE: Record<
     holds: "Books; `metadata.status` want_to_read | reading | read.",
     types: "book",
   },
-  "60_Documents/Receipts": { holds: "Receipts and invoices.", types: "receipt" },
+  "60_Documents/Receipts": { holds: "Receipts and invoices; `metadata.asset_id` links the thing bought.", types: "receipt" },
+  "60_Documents/Cases": {
+    holds: "Cases: matters with a counterparty; `metadata.status` open | waiting | closed, deadline, counterparty, reference_number.",
+    types: "case",
+  },
+  "60_Documents/Files": {
+    holds: "Folder cards of the file memory (one per PC source folder, written by md-sync; files found via brain_search `files`). Never create cards.",
+    types: "folder_card",
+  },
+  "10_Notes/Decisions": {
+    holds: "Decision journal: options, assumptions, expectation, confidence (0-100) in metadata; follow-ups after 3 and 6 months (`review_dates`, `remind_at`); the user writes the `## Review` section.",
+    types: "decision",
+  },
   "90_Digests": { holds: "Weekly AI digests (generated).", types: "digest" },
 };
 
@@ -121,7 +134,7 @@ export const TOOL_GUIDE: readonly { name: string; use: string; example: unknown 
   },
   {
     name: "brain_get_item",
-    use: `Read one item in full. \`id: "${AGENTS_GUIDE_ID}"\` returns this guide with the live folder index.`,
+    use: `Read one item in full. \`id: "${AGENTS_GUIDE_ID}"\` returns this guide with the live folder index (with the MCP scope read).`,
     example: { id: "<uuid from brain_search>", include_highlights: true },
   },
   {
@@ -167,11 +180,14 @@ const ROUTING_RULES: readonly string[] = [
   "A person, project, organization, concept, tool, asset or goal is a domain object: `brain_save_item` then `brain_organize turn_into_object`, or write the file into its `70_Objects/<Type>/` folder with `type:` and `metadata:` in the frontmatter.",
   "Session summaries of agents go to `40_AI_Memories` via `brain_log_agent_memory` (never as tasks of the user).",
   "Tasks of the user go through `brain_manage_tasks`, not into note bodies only.",
+  "A case (claim, dispute) is `type: case`; documents are sub-pages or `[[links]]`. Never create a task for its `metadata.deadline` (Kortex proposes one); no amounts, only `external_refs`.",
+  "A thing the user owns is an asset with purchase_date, merchant, warranty_until, serial_number and `receipt_ids`.",
   "`is_manual_placement = true` (an explicit folder, a move by the user) is final: never move such items.",
   "User sub-folders are allowed anywhere (e.g. `10_Notes/Work/Clients`); create them with `brain_organize create_folder` or as directories in the vault.",
 ];
 
 const CONVENTIONS: readonly string[] = [
+  "What a token may do depends on its MCP scopes (read, write, sections, receipts, twin). A tool the token lacks the scope for answers with an error that names the scope; do not retry it.",
   "Content is clean Markdown (`content_md`); no proprietary JSON-only formats. Type-specific properties live in frontmatter `metadata`.",
   'Tags are lowercase and hierarchical with "/" (`ai/mcp`); searching "ai" also matches "ai/mcp".',
   "Wiki links `[[Title]]` connect items; backlinks are computed.",
@@ -304,12 +320,41 @@ export function renderFolderIndex(
   return lines.join("\n");
 }
 
+/**
+ * The plugins that are on and reach agents over MCP, with the Markdown sections they keep. A
+ * plugin that is off is not named at all (packages/plugins; the six tools stay the same).
+ */
+export function renderPluginsSection(plugins: readonly KortexPlugin[]): string {
+  const shown = plugins.filter((p) => p.platforms.mcp);
+  if (!shown.length) return "";
+  const lines = ["## Plugins (switched on)", ""];
+  for (const p of shown) {
+    lines.push(`- **${withLocale("en", p.label)}**: ${withLocale("en", p.help)}`);
+    if (p.contributes.types?.length) lines.push(`  Types: ${p.contributes.types.map((t) => `\`${t}\``).join(", ")}.`);
+    const sections = p.contributes.sections ?? [];
+    if (sections.length) {
+      const named = (s: (typeof sections)[number]) => `\`## ${s.headings.en}\` / \`## ${s.headings.de}\``;
+      const kept = sections.filter((s) => s.owner === "plugin");
+      const own = sections.filter((s) => s.owner === "user");
+      if (kept.length) lines.push(`  Sections Kortex keeps up to date (rewrite only through Kortex): ${kept.map(named).join(", ")}.`);
+      if (own.length) lines.push(`  The user's own sections (never write them): ${own.map(named).join(", ")}.`);
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
 /** Guide + folder index, as served over MCP and written into the vault. */
 export function renderAgentsDocument(
   folders: readonly FolderCount[] | null,
-  opts: { indexTitle?: string; generatedAt?: Date } = {},
+  opts: { indexTitle?: string; generatedAt?: Date; plugins?: readonly KortexPlugin[]; views?: string } = {},
 ): string {
   const parts = [renderAgentsGuide()];
+  if (opts.plugins) {
+    const section = renderPluginsSection(opts.plugins);
+    if (section) parts.push(section);
+  }
+  if (opts.views) parts.push(opts.views);
   if (folders) parts.push(renderFolderIndex(folders, { title: opts.indexTitle }));
   if (opts.generatedAt) parts.push(`_Generated ${opts.generatedAt.toISOString()}._`, "");
   return parts.join("\n");

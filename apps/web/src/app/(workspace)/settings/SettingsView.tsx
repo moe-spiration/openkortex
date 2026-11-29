@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ico } from "@/components/shell/icons";
 import { PackPicker } from "@/components/theme/PackPicker";
 import { AppearanceSettings } from "@/components/theme/AppearanceSettings";
@@ -16,8 +16,12 @@ import { AccessCard } from "@/components/settings/AccessCard";
 import { ApiTokensCard } from "@/components/settings/ApiTokensCard";
 import { DesktopConnectCard } from "@/components/settings/DesktopConnectCard";
 import { GriplyCard } from "@/components/settings/GriplyCard";
+import { ConnectionCard } from "@/components/settings/ConnectionCard";
+import { catalog } from "@kortex/plugins";
+import { PluginRows, PluginsSettings } from "@/components/settings/PluginsSection";
 import { InboundMailCard } from "@/components/settings/InboundMailCard";
 import { AutoPlaceRow } from "@/components/settings/AutoPlaceRow";
+import { VaultFolderCard } from "@/components/settings/VaultFolderCard";
 import { BudgetRow } from "@/components/settings/BudgetRow";
 import { CONNECTORS, MCP_SERVER } from "@/lib/mock/settings";
 import { DEFAULT_TIMEZONE, PLAN_TIERS, TIMEZONES, formatBytes, monthYear, planOf, type AccountPatch } from "@/lib/settings/account";
@@ -31,9 +35,15 @@ import { SETTINGS_GROUPS, SETTINGS_SECTIONS, resolveSection } from "@/lib/settin
 /** App version (apps/web/package.json, inlined by next.config.ts). */
 const APP_VERSION = process.env.NEXT_PUBLIC_KORTEX_VERSION ?? "0.0.0";
 import { PROFILE } from "@/lib/workspace-data";
-import { PRODUCT_NAME, feature, getLocale, intlLocale, msg, switchLocale, t, tn, type Locale } from "@/i18n";
+import { PRODUCT_NAME, getLocale, intlLocale, msg, switchLocale, t, tn, type Locale } from "@/i18n";
 import { updateUserSettings as saveUserSettings } from "@/lib/api/settings-actions";
 import { KeysRow, RowsCard, TextEditRow, ToggleRow, ValueRow, card } from "./rows";
+
+/** Cards under a connector's switch: Griply's own, and the sign-in card of every remote-MCP connector of this build. */
+const CONNECTOR_CARDS: Record<string, ReactNode> = {
+  griply: <GriplyCard />,
+  ...Object.fromEntries(catalog().filter((p) => p.connection).map((p) => [p.id, <ConnectionCard key={p.id} plugin={p} />])),
+};
 
 /*
  * Settings (WebApp.dc.html viewSettings): the prototype's seven sections and rows, wired to the
@@ -301,7 +311,7 @@ function Connectors() {
   return (
     <>
       <div className="kxh-col" style={{ ...card, gap: 2 }}>
-        <strong className="kx-h-card">{t("Sources for the Inbox")}</strong>
+        <strong className="kx-h-card">{t("Capture types")}</strong>
         <span className="kx-help">
           {t("{on} of {total} active. Sources that are switched off are rejected on capture (web app, extension, desktop, mobile). Typed thoughts and voice notes always work.", { on: on.length, total: CONNECTORS.length })}
         </span>
@@ -311,11 +321,12 @@ function Connectors() {
           <ToggleRow key={c.id} icon={c.icon} label={t(c.label)} help={t(c.help)} on={on.includes(c.id)} onChange={() => toggleConnector(c.id)} />
         ))}
       </RowsCard>
+      {/* Connectors from the plugin manifests (packages/plugins); Griply's connection card sits under its switch. */}
+      <PluginRows kind="connector" extra={CONNECTOR_CARDS} />
       {/* Ruhe round 2: the apps, devices and tokens below are their own block, apart from the source switches. */}
       <h2 className="kx-h-section" style={{ margin: "4px 0 0" }}>
         {t("Apps, devices and tokens")}
       </h2>
-      {feature("griply") && <GriplyCard />}
       <InboundMailCard />
       <DesktopConnectCard />
       <ApiTokensCard />
@@ -412,6 +423,7 @@ function Vault() {
         onClick={() => void sync()}
       />
     </RowsCard>
+    <VaultFolderCard />
     </>
   );
 }
@@ -622,6 +634,7 @@ const SECTION_VIEWS: Record<string, () => React.JSX.Element> = {
   look: Look,
   ai: Ai,
   connectors: Connectors,
+  plugins: PluginsSettings,
   cap: Capture,
   vault: Vault,
   mcp: Mcp,

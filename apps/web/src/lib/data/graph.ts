@@ -3,7 +3,7 @@ import { uiType } from "@/lib/supabase/mapping";
 import { MOCK_TODAY, NOTES, OBJECT_ITEMS } from "@/lib/workspace-data";
 import { buildGraph, type ExtraEdges, type ItemLite } from "@/server/graph/build";
 import { createTtlCache, fingerprint } from "@/server/graph/cache";
-import { layoutGraph } from "@/server/graph/layout";
+import { centerOnHubs, layoutGraph } from "@/server/graph/layout";
 import { graphQueryString } from "@/server/graph/query";
 import { GRAPH_LIMIT_MAX, type GraphData, type GraphQuery, type SemanticState } from "@/server/graph/types";
 
@@ -17,7 +17,7 @@ import { GRAPH_LIMIT_MAX, type GraphData, type GraphQuery, type SemanticState } 
  */
 
 const PAGE = 1000;
-const ITEM_COLUMNS = "id,title,type,tags,entities,related_item_ids,updated_at" as const;
+const ITEM_COLUMNS = "id,title,type,tags,entities,related_item_ids,updated_at,folder_path" as const;
 const SEMANTIC = { k: 3, minSimilarity: 0.75, itemLimit: 2000 } as const;
 
 interface Vault {
@@ -73,6 +73,7 @@ async function loadItems(client: KortexClient, userId: string): Promise<ItemLite
         entities: r.entities ?? [],
         related: r.related_item_ids ?? [],
         updatedAt: r.updated_at,
+        folder: r.folder_path,
       });
     if ((data?.length ?? 0) < to - from + 1) break;
   }
@@ -140,6 +141,7 @@ export async function loadGraph(client: KortexClient, userId: string, query: Gra
 
   const data = buildGraph(vault.items, { wiki: vault.wiki, semantic: semantic.pairs }, query, { semantic: semantic.state, total: vault.total });
   layoutGraph(data, { length: edgeLength(data.nodes.length) });
+  centerOnHubs(data);
   if (semantic.state !== "error") graphs.set(graphKey, data);
   return data;
 }
@@ -214,7 +216,7 @@ export function benchGraph(n: number): GraphData {
       updatedAt: new Date(Date.parse(`${MOCK_TODAY}T12:00:00Z`) - Math.floor(rnd() * 120) * 864e5).toISOString(),
     };
   });
-  const query: GraphQuery = { types: null, domains: null, sinceDays: null, semantic: false, limit: count };
+  const query: GraphQuery = { types: null, domains: null, sinceDays: null, semantic: false, limit: count, center: null };
   const data = buildGraph(items, { wiki: [], semantic: [] }, query, { now: new Date(`${MOCK_TODAY}T12:00:00Z`), semantic: "off" });
   layoutGraph(data, { length: edgeLength(data.nodes.length) });
   return data;

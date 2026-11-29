@@ -3,7 +3,7 @@ import type { AiTask } from "@kortex/db";
 import { tokenPriceOf, type CatalogModel, type ModelRouter } from "@kortex/ai-core";
 import type { ServerDeps } from "../deps";
 import { estimateCost, providerOf, tokenCounts } from "./pricing";
-import { currentUsageContext, recordUsage, type UsageContext } from "./usage";
+import { currentUsageContext, recordUsage, usageTask, type UsageContext } from "./usage";
 
 /*
  * Metering of AI calls (S2a): wraps the models a ModelRouter hands out so every generate, stream
@@ -29,7 +29,7 @@ async function record(deps: MeterDeps, payer: UsageContext | undefined, task: st
   await recordUsage(deps, {
     userId: payer.userId,
     provider,
-    task,
+    task: usageTask(task, payer),
     modelId: model.modelId ?? null,
     inputTokens: tokens.input,
     outputTokens: tokens.output,

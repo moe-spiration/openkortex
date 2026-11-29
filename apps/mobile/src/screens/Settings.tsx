@@ -7,7 +7,9 @@ import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useData } from "../state/Data";
 import { APP_VERSION, kortexUrl, versionLine } from "../api/config";
-import { loadInboundMail, loadSettings, patchSettings } from "../api/kortex";
+import { loadInboundMail, loadPluginsState, loadSettings, patchPlugins, patchSettings } from "../api/kortex";
+import type { PluginsState } from "@kortex/plugins";
+import { pluginRows, type PluginRow } from "../data/plugins";
 import { inboundMailRow, routingRows, WEEKDAYS, type InboundMail, type MobileSettings } from "../data/settings";
 import { initialOf } from "../lib/greeting";
 import { tick } from "../lib/haptics";
@@ -50,9 +52,12 @@ export function Settings() {
   }, []);
   const upd = useAppUpdate();
   const [mail, setMail] = useState<InboundMail | null>(null);
+  // Plugins (user_settings.plugins); null while loading or on a database without the column.
+  const [plugins, setPlugins] = useState<PluginsState | null>(null);
   useEffect(() => {
     if (!live) return;
     void loadSettings().then(setUs).catch((e: unknown) => a.say(e instanceof Error ? e.message : String(e)));
+    void loadPluginsState().then(setPlugins);
     // Older servers have no /api/ingest/mail yet: the row then just says it is off.
     void loadInboundMail()
       .then(setMail)
@@ -80,6 +85,23 @@ export function Settings() {
     void d.setLanguage(next).then((err) => err && a.say(err));
   };
   const flip = (key: "auto_tag_enabled" | "auto_cluster_enabled") => write({ [key]: !us?.[key] });
+  /** Optimistic plugin write, rolled back when the server refuses. Off stops a plugin, it deletes nothing. */
+  const savePlugins = async (next: PluginsState) => {
+    const before = plugins;
+    setPlugins(next);
+    try {
+      await patchPlugins(next);
+    } catch (e) {
+      setPlugins(before);
+      a.say(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const asRow = (r: PluginRow): SettingsRow =>
+    r.kind === "toggle"
+      ? { kind: "toggle", on: r.on, label: r.label, help: r.help, flip: () => void savePlugins(r.next) }
+      : { kind: "value", label: r.label, help: r.help, value: r.value, pick: () => void savePlugins(r.next) };
+  const featureRows = plugins ? pluginRows(plugins, "feature").map(asRow) : [];
+  const connectorRows = plugins ? pluginRows(plugins, "connector").map(asRow) : [];
 
   // Home screen widgets (Android): default look of all widgets, and the launcher's "add widget" prompt.
   const [widgetLook, setWidgetLook] = useState<WidgetLook>(DEFAULT_LOOK);
@@ -199,6 +221,8 @@ export function Settings() {
               { kind: "value", label: t("Offline queue"), help: t("Captures without a connection are sent later"), value: a.pendingCount ? t("{n} waiting", { n: a.pendingCount }) : t("Empty"), pick: () => void a.flushQueue() },
             ],
           },
+          ...(featureRows.length ? [{ title: t("Plugins"), rows: featureRows }] : []),
+          ...(connectorRows.length ? [{ title: t("Connectors"), rows: connectorRows }] : []),
           {
             title: t("Vault and sync"),
             rows: [

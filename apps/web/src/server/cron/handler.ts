@@ -7,6 +7,8 @@ import type { DepsProvider } from "../route";
 import { CronRadarRequestSchema, runRadar, type RadarDeps } from "../radar/service";
 import { runStandingOrders } from "../agent/standing-cron";
 import { CronDigestRequestSchema, runWeeklyDigests } from "./digest";
+import { pruneDisplayCache } from "../originals/service";
+import { runTwinUpdates } from "../plugins/twin-cron";
 
 /*
  * Cron endpoints (server to server, no user session). The caller proves itself with the shared
@@ -96,6 +98,20 @@ export function createCronHandlers(getDeps: DepsProvider, radar: RadarDeps = {})
         if (!req.dry_run) {
           const d = deps;
           d.defer(runStandingOrders(d).catch((err) => d.log.error("cron agent (with digest)", err)));
+          // And the weekly update of the digital twin (opt-in plugin "twin", server/plugins/twin-cron.ts).
+          d.defer(
+            runTwinUpdates(d)
+              .then((runs) => {
+                if (runs.length) d.log.info("cron twin", { started: runs.filter((r) => r.status === "started").length, runs: runs.length });
+              })
+              .catch((err) => d.log.error("cron twin (with digest)", err)),
+          );
+          // And the display cache of originals (vault_options.display_cache): prunes confirmed ones from Storage.
+          d.defer(
+            pruneDisplayCache(d.clients.service(), d.now())
+              .then((r) => d.log.info("cron originals", { ...r }))
+              .catch((err) => d.log.error("cron originals (with digest)", err)),
+          );
         }
         const counts = out.results.reduce<Record<string, number>>(
           (m, r) => ((m[r.status] = (m[r.status] ?? 0) + 1), m),

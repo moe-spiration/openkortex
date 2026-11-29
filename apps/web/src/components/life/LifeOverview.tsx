@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import { useGriplyOn } from "@/lib/settings/store";
 import { ChevronRight } from "lucide-react";
 import { ContextMenu, isContextMenuKey, menuFor, useContextMenu, type ActionId } from "@kortex/ui";
 import { Ico, type IconId } from "@/components/shell/icons";
@@ -14,7 +15,7 @@ import { lifeHref } from "@/lib/shell/routes";
 import { useShell } from "@/lib/shell/store";
 import { NOTE_TYPES, noteById } from "@/lib/workspace-data";
 import type { LifeState } from "./useLifeData";
-import { feature, t } from "@/i18n";
+import { t } from "@/i18n";
 
 /** The sidebar's entry of an area: short name (Health, Karriere, ...) and its line icon. */
 const sidebarArea = (key: string) => LIFE_AREAS.find((l) => l.key === key);
@@ -94,6 +95,8 @@ function AreaCard({
  * the mobile app): goals and habits live in Griply, an area is a page for vision, ideas and images.
  */
 export function LifeOverview({ life, go, edit }: { life: LifeState; go: (key: string) => void; edit?: (key: string) => void }) {
+  // The Griply connector: part of this edition and switched on (Settings > Connectors).
+  const griplyOn = useGriplyOn();
   const { openNote, setSplit, showToast } = useShell();
   // Right-click on an area (feedback #3): open, newest note in the split, copy link, edit the vision.
   const cm = useContextMenu<string>();
@@ -127,7 +130,7 @@ export function LifeOverview({ life, go, edit }: { life: LifeState; go: (key: st
         <>
           <LocationBar icon="life" crumbs={[{ label: "Life" }, { label: t("Overview") }]} />
           <p className="lf-sub rz-lfo-sub">
-            {feature("griply") ? t("One page per area for vision, ideas and images. Goals and habits stay in Griply.") : t("One page per area for vision, ideas and images.")}
+            {griplyOn ? t("One page per area for vision, ideas and images. Goals and habits stay in Griply.") : t("One page per area for vision, ideas and images.")}
           </p>
         </>
       ) : (
@@ -140,7 +143,7 @@ export function LifeOverview({ life, go, edit }: { life: LifeState; go: (key: st
             </div>
             <h1 className="lf-ov-h1 kx-h-page">{t("Life areas")}</h1>
             <p className="lf-sub kx-pagetitle-help">
-              {feature("griply")
+              {griplyOn
                 ? t(
                     "One page per area for vision, ideas and images. Goals and habits stay in Griply.",
                   )

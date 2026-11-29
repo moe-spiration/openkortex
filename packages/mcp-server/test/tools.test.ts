@@ -72,6 +72,27 @@ describe("brain_save_item / brain_get_item", () => {
     expect(json.highlights).toBeUndefined();
   });
 
+  it("brain_get_item names the original by its source-relative reference", async () => {
+    const saved = await save({ title: "Rechnung", content_md: "x", type: "pdf" });
+    expect((await t.call("brain_get_item", { id: saved.id })).json.original).toBeUndefined();
+    await save({
+      id: saved.id,
+      metadata: {
+        original: { ref: "vault:60_Documents/2026-11-14 Rechnung MediaMarkt.pdf", hash: "file:ab", size_bytes: 12, mime_type: "application/pdf", confirmed_at: "2026-11-14T10:00:00Z" },
+      },
+    });
+    const { json } = await t.call("brain_get_item", { id: saved.id });
+    expect(json.original).toEqual({
+      ref: "vault:60_Documents/2026-11-14 Rechnung MediaMarkt.pdf",
+      source: "vault",
+      path: "60_Documents/2026-11-14 Rechnung MediaMarkt.pdf",
+      name: "2026-11-14 Rechnung MediaMarkt.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 12,
+      in_folder: true,
+    });
+  });
+
   it("treats an explicit folder_path as manual placement and creates the folder", async () => {
     const saved = await save({
       title: "Offer",

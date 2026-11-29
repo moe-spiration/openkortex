@@ -17,6 +17,7 @@ import { PRODUCT_NAME, t, tn, tx } from "@/i18n";
 import { Ico, type IconId } from "./icons";
 import { NavMenuButton } from "./MobileNav";
 import { useLook } from "@/components/theme/look";
+import { usePluginEnabled } from "@/lib/settings/store";
 import { TabStrip } from "./TabBar";
 import { WindowButtons, useWindowControls } from "./WindowButtons";
 import { onTitlebarMouseDown } from "@/lib/shell/window-drag";
@@ -74,6 +75,8 @@ function NewButton({ compact = false }: { compact?: boolean }) {
   // base-ui Menu: focus on open, arrow keys, typeahead, Escape back to the trigger, outside click.
   const [open, setOpen] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const purchase = useRef<HTMLInputElement>(null);
+  const possessions = usePluginEnabled("possessions");
 
   // Audit 0.6.1 W-13: creates the object in its type folder and opens it (before: only a hint toast).
   const objectEntry = (type: "person" | "project" | "goal", label: string, icon: IconId): NewItem => ({
@@ -111,6 +114,10 @@ function NewButton({ compact = false }: { compact?: boolean }) {
       items: [
         { label: t("From template …"), hint: t("Meeting, project brief, daily note"), icon: "template", run: () => openNewNote({ template: NEW_NOTE_PICK_TEMPLATE }) },
         { label: t("Upload file"), hint: t("PDF, EPUB, image, Markdown"), icon: "upload", run: () => file.current?.click() },
+        // Possessions plugin: a photo of the receipt (or the device) becomes a receipt plus the asset.
+        ...(possessions
+          ? [{ label: t("Purchase photo"), hint: t("Photo of the receipt: becomes a receipt and an asset with its warranty"), icon: "o-asset" as IconId, run: () => purchase.current?.click() }]
+          : []),
         objectEntry("person", t("Person"), "o-person"),
         objectEntry("project", t("Project"), "o-project"),
         objectEntry("goal", t("Goal"), "o-goal"),
@@ -166,6 +173,19 @@ function NewButton({ compact = false }: { compact?: boolean }) {
           const files = [...(e.target.files ?? [])];
           e.target.value = "";
           for (const f of files) void capture({ file: f });
+        }}
+      />
+      <input
+        ref={purchase}
+        type="file"
+        hidden
+        accept="image/*"
+        capture="environment"
+        data-testid="purchase-photo-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void capture({ file: f, purchase: true });
         }}
       />
     </div>

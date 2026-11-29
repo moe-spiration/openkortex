@@ -6,7 +6,7 @@ import { withUsageContext } from "../limits";
 import { createSupabaseJobStore, type JobRow, type JobStore } from "./jobs";
 import { markItemFailed, processItem } from "./process";
 import { createDurableIngestQueue, type IngestQueue } from "./queue";
-import { sweepOrphanItems } from "./sweep";
+import { sweepOrphanItems, sweepStuckItems } from "./sweep";
 import { createIngestWorker, type IngestWorker } from "./worker";
 
 /*
@@ -68,7 +68,8 @@ export function createIngestRuntime(
         await markItemFailed(deps, serviceCtx(deps, job.user_id), job.item_id, message).catch(
           () => {},
         );
-      await unstage(job);
+      // The staged upload stays for "Retry processing" (./retry.ts); prune removes it with the job.
+      if (!job.item_id) await unstage(job);
     },
   });
   const queue = createDurableIngestQueue({ store, uuid: deps.uuid, notify: () => worker.notify() });
@@ -115,7 +116,10 @@ function startSweep(deps: ServerDeps): void {
   const run = () =>
     void sweepOrphanItems(deps, ingestRuntime(deps).queue)
       .then((n) => n && deps.log.info(`ingest sweep: ${n} entries without a job queued`))
-      .catch((err) => deps.log.error("ingest sweep failed", err));
+      .catch((err) => deps.log.error("ingest sweep failed", err))
+      .then(() => sweepStuckItems(deps))
+      .then((n) => n && deps.log.info(`ingest sweep: ${n} hanging entries marked as failed`))
+      .catch((err) => deps.log.error("stuck sweep failed", err));
   setTimeout(run, 30_000).unref?.();
   sweepTimer = setInterval(run, 5 * 60_000);
   sweepTimer.unref?.();
