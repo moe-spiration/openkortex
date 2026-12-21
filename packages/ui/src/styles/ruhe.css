@@ -573,7 +573,7 @@
   .rz-keys-i { display: inline-flex; align-items: center; gap: 5px; }
 
   /* A page under a portalled head gets its own top air back (the old in-scroll head set it to 0). */
-  [data-look="ruhe"] .kx-page:not(:has(> :is(.kx-pagetitle, .rz-locbar):first-child)) { padding-top: 22px !important; }
+  [data-look="ruhe"] .kx-page:not(.kx-root):not(:has(> :is(.kx-pagetitle, .rz-locbar):first-child)) { padding-top: 22px !important; }
 }
 
 @layer components {
@@ -599,6 +599,17 @@
   /* Vault lens in the sans face like every other row. */
   [data-look="ruhe"] .tc-lib .kx-tree .kx-mono { font-family: var(--font-sans); font-size: var(--rz-fs-ui) !important; }
   [data-look="ruhe"] .kx-sidebar .kx-row.is-tree { font-size: var(--rz-fs-ui); font-weight: var(--rz-w-regular); }
+
+  /* One axis (2026-12-21): icons start 8 px into every row, whatever the group (main, favourites, library, Life,
+     tools), labels follow at 32 px, counts end 8 px before the row's end. The favourites' grip floats in the gutter. */
+  [data-look="ruhe"] .kx-sidebar .kx-row.tc-fav { padding: 0 4px 0 8px; }
+  [data-look="ruhe"] .tc-fav-grip { position: absolute; left: -2px; width: 10px; }
+  [data-look="ruhe"] .tc-fav-grip svg { width: 10px; height: 10px; }
+  [data-look="ruhe"] .kx-sidebar .tc-sb-tools .kx-row { padding: 0 8px; gap: 9px; }
+  [data-look="ruhe"] .tc-lifeg { width: 15px; }
+  [data-look="ruhe"] .kx-sidebar-badge.is-accent { padding: 0; }
+  /* The scrolling list fades out above the pinned tools instead of being cut off. */
+  [data-look="ruhe"] .kx-sidebar-nav { padding-bottom: 16px; -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 16px), transparent); }
 }
 
 /* ---------- W8: contrast steps and reduced motion (Settings > Erscheinungsbild) ---------- */

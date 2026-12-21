@@ -76,7 +76,9 @@
   .rz-card-acts { display: flex; gap: 6px; margin-top: 14px; }
   .rz-card--fin { align-items: center; }
   .rz-card--fin .kx-pic { width: 72px; height: 72px; }
-  .rz-next { margin-top: 22px; }
+  /* Rows reach 10 px over the column, so their text sits on the axis of heading and card. */
+  .rz-next { margin: 22px -10px 0; }
+  :is(.rzh-rail, .rz-next) .rz-lrow-t { max-width: none; }
   .rz-next .rz-lrow-r { color: var(--t4); }
 
   /* ---------- Rail ---------- */
@@ -139,3 +141,6 @@
     .rz-card-img { width: 100%; height: 140px; }
   }
 }
+
+/* Outside the layer: ruhe-agent.css sets the padding unlayered. The hints start at the card's edge. */
+[data-look="ruhe"] .rz-stack .rz-keys { margin-inline: 0; padding-inline: 0; }

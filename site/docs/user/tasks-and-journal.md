@@ -28,7 +28,7 @@ the Windows app shows Windows notifications; the Android app has a widget for du
 
 ## The daily check-in
 
-Today has a short check-in: your energy from 1 to 10 and a few lines. It is saved into the day's journal
+Today has a short check-in: your energy in five steps and a few lines. It is saved into the day's journal
 page, `10_Notes/Daily/YYYY-MM-DD.md`, so your journal is a folder of plain Markdown files as well.
 
 ## Journal

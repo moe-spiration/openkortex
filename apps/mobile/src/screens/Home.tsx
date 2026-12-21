@@ -68,7 +68,7 @@ function HomeRuhe() {
         <RuheLocBar
           eyebrow={today}
           title={t("Today")}
-          actions={[{ icon: "bell", label: attention ? t("Reminders, {n} new", { n: attention }) : t("Reminders"), on: attention > 0, onPress: openReminders }]}
+          actions={[{ icon: "bell", label: attention ? t("Reminders, {n} new", { n: attention }) : t("Reminders"), dot: attention > 0, onPress: openReminders }]}
           trailing={<RAvatar initials={initialOf(d.name)} label={t("Profile and settings")} onPress={() => router.navigate("/settings")} />}
         />
         <DailyStack />

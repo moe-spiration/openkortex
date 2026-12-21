@@ -1270,7 +1270,8 @@ export function TasksView() {
           onView={setRview}
           columns={grouped ? groupColumns : ruheColumns}
           grouped={grouped}
-          meta={stageMeta(stageCounts(present.map(stageShape)))}
+          // Board and list carry the counts in their column heads already.
+          meta={grouped || rview === "week" ? stageMeta(stageCounts(present.map(stageShape))) : undefined}
           isDone={(id) => !!done[id]}
           stage={(task) => stageOf(stageShape(task))}
           source={(task) => (task.sourceId ? sourceOf(task).label : null)}

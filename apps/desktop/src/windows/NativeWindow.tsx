@@ -151,7 +151,7 @@ function AudioSetup() {
         <div className="kxh-row">
           <DIco name="mic" className="kxd-nw-chico" />
           <div className="kxh-col" style={{ gap: 0 }}>
-            <span className="kxd-set-name">{t("Channel 0 · Microphone")}</span>
+            <span className="kxd-set-name">{t("Microphone")}</span>
             <span className="kx-help">{t("Your voice, recorded separately")}</span>
           </div>
         </div>
@@ -177,7 +177,7 @@ function AudioSetup() {
         <div className="kxh-row">
           <DIco name="speaker" className="kxd-nw-chico" />
           <div className="kxh-col" style={{ gap: 0 }}>
-            <span className="kxd-set-name">{t("Channel 1 · Windows WASAPI loopback")}</span>
+            <span className="kxd-set-name">{t("System audio")}</span>
             <span className="kx-help">{t("Everything that comes out of the speakers or headset")}</span>
           </div>
         </div>

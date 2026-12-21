@@ -216,7 +216,7 @@ export function Editor() {
           multiline
           submitBehavior="blurAndSubmit"
           onSubmitEditing={() => blocks[0] && mode === "blocks" && setFocus({ id: blocks[0].id, pos: 0 })}
-          style={[ruhe ? { fontFamily: FONT.sans700, fontSize: 24, lineHeight: 29, letterSpacing: -0.6, color: th.t1, paddingVertical: 4 } : { fontFamily: FONT.sans300, fontSize: 32, lineHeight: 38, letterSpacing: -0.64, color: th.textPrimary, paddingVertical: 4 }, Platform.OS === "web" ? ({ outlineStyle: "none" } as never) : null]}
+          style={[ruhe ? { fontFamily: FONT.sans600, fontSize: 24, lineHeight: 29, letterSpacing: -0.6, color: th.t1, paddingVertical: 4 } : { fontFamily: FONT.sans300, fontSize: 32, lineHeight: 38, letterSpacing: -0.64, color: th.textPrimary, paddingVertical: 4 }, Platform.OS === "web" ? ({ outlineStyle: "none" } as never) : null]}
         />
         <Help>{entry ? `${entry.type} · ${entry.when}` : decision ? t("New decision · what you decide and why; options, assumptions and confidence are its properties") : t("New note · goes to the Inbox")}</Help>
         {mode === "blocks" ? (

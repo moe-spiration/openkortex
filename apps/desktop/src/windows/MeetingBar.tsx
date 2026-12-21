@@ -211,7 +211,7 @@ function BarAction() {
   const m = d.meeting;
   if (d.phase === "live")
     return (
-      <button type="button" className="kxd-mb-end" onClick={d.endCall} title={t("End call and generate minutes")}>
+      <button type="button" className="kxd-mb-end" onClick={d.endCall} title={t("End meeting and create minutes")}>
         {t("End")}
       </button>
     );

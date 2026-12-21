@@ -31,9 +31,9 @@ export const QC_ACTIONS: QcAction[] = [
   },
   {
     icon: "inbox",
-    get label() { return t("Drop into Universal Inbox"); },
+    get label() { return t("Put into the inbox"); },
     key: null,
-    get done() { return t("Dropped into Universal Inbox"); },
+    get done() { return t("In the inbox"); },
   },
   { icon: "task", get label() { return t("Create as task"); }, key: null, get done() { return t("Task created"); } },
   { icon: "file", get label() { return t("Write to scratchpad"); }, key: null, get done() { return t("Written to scratchpad"); } },

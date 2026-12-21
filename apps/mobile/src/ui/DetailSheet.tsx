@@ -243,7 +243,7 @@ export function DetailSheet() {
   );
 }
 
-const BACK: Record<string, string> = { "/": msg("Today"), "/journal": msg("Journal"), "/life": msg("Life"), "/tasks": msg("Tasks"), "/inbox": msg("Inbox"), "/entries": msg("Entries"), "/agent": "Agent", "/ask": "Agent" };
+const BACK: Record<string, string> = { "/": msg("Today"), "/journal": msg("Journal"), "/life": msg("Life"), "/tasks": msg("Tasks"), "/inbox": msg("Inbox"), "/entries": msg("Library"), "/agent": "Agent", "/ask": "Agent" };
 
 /** Kind of an entry for its icon in Ruhe rows (registry type when live, the demo type otherwise). */
 const iconOfEntry = (e: Entry): IconName => typeIconName(e.itemType ?? e.type.toLowerCase());

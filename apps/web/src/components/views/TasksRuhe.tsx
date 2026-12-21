@@ -65,7 +65,7 @@ export interface TasksRuheProps {
   columns: TasksRuheColumn[];
   /** Columns are a read-only grouping (Anzeige > Gruppieren nach Quelle / Projekt). */
   grouped: boolean;
-  meta: string;
+  meta?: string | undefined;
   isDone: (id: string) => boolean;
   stage: (task: ActionItem) => Stage;
   source: (task: ActionItem) => string | null;
@@ -163,7 +163,9 @@ export function TasksRuhe(p: TasksRuheProps) {
     if (!title) setAdding(null);
   };
 
+  // The stage lanes already name the stage; the mark only helps in the other groupings (source, project).
   const mark = (task: ActionItem, stage: Stage): ReactNode => {
+    if (!p.grouped) return null;
     if (stage === "suggested")
       return (
         <span className="rz-kc-mark is-acc">
@@ -257,7 +259,7 @@ export function TasksRuhe(p: TasksRuheProps) {
         <button type="button" className="rz-kc-t" onClick={() => p.onOpen(task)} title={task.title} tabIndex={-1}>
           {(stage === "external" && p.liveTitle?.(task)) || task.title}
         </button>
-        {!done && (
+        {!done && (late || due || src || p.grouped) && (
           <span className="rz-kc-m">
             {late && <Flame aria-hidden size={12} strokeWidth={1.75} className="rz-kc-late" />}
             {due && (
@@ -411,7 +413,7 @@ export function TasksRuhe(p: TasksRuheProps) {
       <LocationBar
         icon={<SquareCheckBig aria-hidden size={14} strokeWidth={1.75} />}
         crumbs={[{ label: tx("nav", "Tasks") }]}
-        meta={p.meta}
+        {...(p.meta ? { meta: p.meta } : {})}
         actions={
           <Link href="/reminders" className="rz-bbtn rz-bbtn--ghost">
             <Bell aria-hidden size={14} strokeWidth={1.75} />

@@ -18,6 +18,8 @@ describe("android board", () => {
     expect(laneKeyOf({ ...base, assignee: "Agent" }, cols, {}, today)).toBe("agent");
     expect(laneKeyOf({ ...base, exported_at: "2026-11-27T10:00:00Z" }, cols, {}, today)).toBe("external");
     expect(laneKeyOf({ ...base, status: "done" }, cols, { t1: "c1" }, today)).toBe("done");
+    // The chip "All open" uses "all"; it must never share a key with a lane.
+    expect(lanesOf(cols).some((l) => l.key === "all")).toBe(false);
     expect(lanesOf(cols).map((l) => l.key)).toEqual(["suggested", "open", "today", "c1", "done", "agent", "external"]);
   });
 

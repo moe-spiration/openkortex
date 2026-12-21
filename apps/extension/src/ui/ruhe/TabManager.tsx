@@ -116,7 +116,7 @@ export function RuheTabManager({ baseUrl, theme }: { baseUrl: string; theme: "li
     <ThemeRoot theme={theme} look="ruhe" className="rx rx-tm">
       <TabBoard layout="page" baseUrl={baseUrl} sessions={all}>
         <LocBar title={t("Tabs")} place={active ? cardTitle(all.find((s) => sessionKey(s) === active) ?? { title: "", tabs: [] }) : t("All sessions")} className="rx-tm-loc">
-          <div style={{ width: 280 }}>
+          <div style={{ width: 300 }}>
             <RxSearch value={q} onChange={setQ} label={t("Search sessions and tabs")} />
           </div>
           {hasSidePanel() && (

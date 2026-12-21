@@ -30,6 +30,9 @@ export interface DailyCheckin {
   mindDump: string[];
   voice: { at: string; seconds: number }[];
 }
+/** Stored energy (1-10) as one of five steps, like the web (HomeRuhe `energyStep`); a step n is stored as n * 2. */
+export const energyStep = (v: number | null): number | null => (v ? Math.min(5, Math.max(1, Math.ceil(v / 2))) : null);
+
 export const DAILY_FOLDER = "10_Notes/Daily";
 
 const pad = (n: number) => String(n).padStart(2, "0");

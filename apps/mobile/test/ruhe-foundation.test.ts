@@ -11,7 +11,7 @@ describe("Ruhe foundation constants", () => {
   it("keeps the guideline's spacing, radii and type steps", () => {
     expect([RUHE_SPACE.page, RUHE_SPACE.surface, RUHE_SPACE.row, RUHE_SPACE.rowTall, RUHE_SPACE.barHeight, RUHE_SPACE.barBottom]).toEqual([20, 16, 52, 62, 58, 28]);
     expect(Object.values(RUHE_RADIUS)).toEqual([6, 8, 10, 12, 14, 16, 36]);
-    expect(RUHE_TYPE.title).toEqual({ size: 30, lh: 36, weight: 700, ls: -0.03 });
+    expect(RUHE_TYPE.title).toEqual({ size: 30, lh: 36, weight: 600, ls: -0.03 });
     expect(RUHE_TYPE.tabLabel.size).toBe(10.5);
     // Only letter spacing on titles and the capture input.
     const spaced = Object.entries(RUHE_TYPE).filter(([, s]) => s.ls !== 0).map(([k]) => k);

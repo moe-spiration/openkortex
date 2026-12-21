@@ -787,7 +787,7 @@ export function Footbar({
               : "rest";
   const askMode = cmode === "ask";
   const sendLabel = askMode ? t("Send question") : tx("mode", "Capture");
-  // Ruhe look only (hidden in Classic by CSS): where the capture lands, and the newest running agent job.
+  // Ruhe look only (hidden in Classic by CSS): where the capture lands.
   const preview =
     dataState === "typing" && !askMode
       ? capturePreview(ctxNote && !link ? withContextLink(prompt, ctxNote.title) : prompt, captureTarget, {
@@ -796,7 +796,7 @@ export function Footbar({
           link: !!link,
         })
       : null;
-  const dockJob = dataState === "rest" && !onAgentPage ? (activeJobs.find((j) => j.status === "running") ?? activeJobs[0]) : undefined;
+  const topJob = activeJobs.find((j) => j.status === "running") ?? activeJobs[0];
 
   return (
     <div
@@ -850,19 +850,6 @@ export function Footbar({
         <div className="kx-orbit-above kx-orbit-listen" aria-hidden>
           <span className="kx-orbit-listen-t">{rec.purpose === "voiceQuestion" ? t("Listening to your question …") : t("Listening …")}</span>
           <span className="kx-orbit-listen-m">{rec.mode === "ptt" ? t("Release to finish, the text follows right after.") : t("Check mark finishes, the text follows right after.")}</span>
-        </div>
-      )}
-
-      {dockJob && (
-        <div className="kx-orbit-above kx-orbit-dockwrap kx-rz-only">
-          <button type="button" className="kx-orbit-dock" onClick={() => router.push(`/agent?job=${dockJob.id}`)}>
-            <span className="kx-spinner" aria-hidden />
-            <span className="kx-truncate kx-orbit-dock-t">{dockJob.title}</span>
-            <span className="kx-orbit-dock-m">
-              {dockJob.status === "running" ? t("running") : t("queued")}
-              {runningJobs > 1 ? " · " + tn(runningJobs - 1, "{n} more", "{n} more") : ""}
-            </span>
-          </button>
         </div>
       )}
 
@@ -1130,14 +1117,15 @@ export function Footbar({
                     />
                   )}
                   {askMode && <AutonomyMenu />}
-                  {!askMode && <ModelMenu />}
-                  {runningJobs > 0 && !onAgentPage && (
+                  {/* The model only answers questions, so a capture does not show it. */}
+                  {askMode && <ModelMenu />}
+                  {topJob && !onAgentPage && (
                     <button
                       type="button"
                       className="kx-orbit-chip kx-orbit-jobchip"
-                      title={tn(runningJobs, "{n} job is running", "{n} jobs are running")}
+                      title={`${tn(runningJobs, "{n} job is running", "{n} jobs are running")}: ${topJob.title}`}
                       aria-label={tn(runningJobs, "{n} job is running", "{n} jobs are running")}
-                      onClick={() => router.push("/agent")}
+                      onClick={() => router.push(`/agent?job=${topJob.id}`)}
                     >
                       <span className="kx-spinner" aria-hidden />
                       <span className="kx-num">{runningJobs}</span>

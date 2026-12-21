@@ -4,7 +4,7 @@
  * Prominent like the live bar: a 56 px glass pill, the mic as a tinted circle, the accent glow under it. States
  * (Footbar sets data-state on .kx-orbit-wrap): rest, typing with the target preview growing out of the bar's top,
  * cmd/mention lists in the same attached panel, voice (wave, dictation label, X / check), drop (one accent row
- * on the bar instead of the big drop area), agent status docked above the bar, the answer card as a glass card.
+ * on the bar instead of the big drop area), the answer card as a glass card.
  * Glass surfaces use --glass-strong so the bar stays readable over any content. Only token names from tokens.css (values come from ruhe.css, Stream A); motion tokens with fallbacks.
  * Flat: hairline rings only, no top-light or inset edges.
  */
@@ -309,53 +309,6 @@ html[data-look="ruhe"] .kx-rz-hide {
     background: var(--lum-3);
   }
 
-  /* ---------- agent status docked above the bar ---------- */
-  .kx-orbit-dockwrap {
-    display: flex;
-    justify-content: center;
-    pointer-events: none;
-    bottom: calc(100% + 8px);
-  }
-  .kx-orbit-dock {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    max-width: 100%;
-    height: 34px;
-    padding: 0 14px 0 10px;
-    border: 0;
-    border-radius: 17px;
-    background: var(--glass-strong);
-    -webkit-backdrop-filter: blur(20px);
-    backdrop-filter: blur(20px);
-    box-shadow: 0 0 0 1px var(--hair-strong);
-    font: inherit;
-    font-size: var(--rz-fs-ui);
-    color: var(--t2);
-    pointer-events: auto;
-    cursor: pointer;
-    animation: kxrzgrow var(--d3, 260ms) var(--eo, ease-out);
-  }
-  .kx-orbit-dock:hover {
-    background: var(--lum-3);
-  }
-  .kx-orbit-dock:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .kx-orbit-dock .kx-spinner {
-    border-color: var(--accent-ink);
-    border-right-color: transparent;
-  }
-  .kx-orbit-dock-t {
-    min-width: 0;
-    color: var(--t1);
-  }
-  .kx-orbit-dock-m {
-    flex: none;
-    color: var(--t3);
-  }
-
   /* ---------- voice ---------- */
   html[data-look="ruhe"] .kx-orbit-rec {
     gap: 12px;
@@ -474,7 +427,11 @@ html[data-look="ruhe"] .kx-rz-hide {
 
   /* ---------- web-lib (2026-11-27): bar width, slash card, listening card, answer card ---------- */
   html[data-look="ruhe"] .kx-orbit-wrap {
-    width: min(780px, calc(100% - 32px));
+    width: min(940px, calc(100% - 32px));
+  }
+  /* Asking: only the scope keeps its label (it decides what is searched); the field gets the room. */
+  html[data-look="ruhe"] .kx-orbit-wrap[data-mode="ask"] :is(.kx-orbit-chip--agent, .kx-orbit-chip--model) .kx-orbit-chip-l {
+    display: none;
   }
   html[data-look="ruhe"] .kx-orbit-preview b {
     font-weight: var(--rz-w-regular);
@@ -577,7 +534,7 @@ html[data-look="ruhe"] .kx-rz-hide {
   html[data-look="ruhe"] .kx-orbit-answer.rz-ans {
     bottom: 82px;
     gap: 0;
-    width: min(780px, calc(100% - 32px));
+    width: min(940px, calc(100% - 32px));
     max-height: min(420px, calc(100% - 140px));
     padding: 14px 18px 16px;
   }
@@ -758,7 +715,6 @@ html[data-look="ruhe"] .kx-rz-hide {
   html[data-look="ruhe"][data-motion="reduced"] .kx-orbit-preview,
   html[data-look="ruhe"][data-motion="reduced"] .kx-orbit-list,
   html[data-look="ruhe"][data-motion="reduced"] .kx-orbit-answer,
-  html[data-look="ruhe"][data-motion="reduced"] .kx-orbit-dock,
   html[data-look="ruhe"][data-motion="reduced"] .kx-orbit.tc-float,
   html[data-look="ruhe"][data-motion="reduced"] .kx-orbit-orb,
   html[data-look="ruhe"][data-motion="reduced"] .kx-orbit-thumb {

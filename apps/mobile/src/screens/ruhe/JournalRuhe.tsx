@@ -2,7 +2,7 @@ import { intlLocale, msg, t, tn } from "../../i18n";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, TextInput, View, type ViewStyle } from "react-native";
-import { isoDay } from "../../data/daily";
+import { energyStep, isoDay } from "../../data/daily";
 import { appendPrompt, dailyNotes, heatCells, writingLevel } from "../../lib/journal";
 import { tick } from "../../lib/haptics";
 import { useApp } from "../../state/AppState";
@@ -97,17 +97,17 @@ function Day() {
         {t("Energy")}
       </RText>
       <View accessibilityRole="radiogroup" accessibilityLabel={t("Energy")} style={{ flexDirection: "row", gap: 4, marginHorizontal: SURF }}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-          const on = a.energy === n;
+        {[1, 2, 3, 4, 5].map((n) => {
+          const on = energyStep(a.energy) === n;
           return (
             <Pressable
               key={n}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
-              accessibilityLabel={t("Energy {n} of 10", { n })}
+              accessibilityLabel={t("Energy {n} of 5", { n })}
               onPress={() => {
                 tick();
-                a.setEnergy(n);
+                a.setEnergy(n * 2);
               }}
               style={({ pressed }) => ({ flex: 1, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: on ? th.accentFill : dark ? th.lum2 : th.lum3, transform: [{ scale: pressed ? 0.97 : 1 }] })}
             >

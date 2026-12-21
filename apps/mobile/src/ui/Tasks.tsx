@@ -38,7 +38,8 @@ export function useTasksModel() {
   // Board lanes (Ruhe page): own columns from the settings, the column of each task; defaults without the migration.
   const [cols, setCols] = useState<TaskColumn[]>(() => DEFAULT_TASK_COLUMNS.map((c) => ({ ...c })));
   const [placed, setPlaced] = useState<Record<string, string>>({});
-  const [lane, setLane] = useState<string>("open");
+  /** "all" = every open task; "open" is a column id of its own. */
+  const [lane, setLane] = useState<string>("all");
   useEffect(() => {
     if (d.auth !== "live") return;
     void loadTaskBoard()
@@ -51,7 +52,7 @@ export function useTasksModel() {
   const todayIso = new Date().toISOString().slice(0, 10);
   const laneKey = (task: TaskRow) => laneKeyOf(task, cols, placed, todayIso);
   const lanes = lanesOf(cols).map((l) => ({ ...l, count: d.tasks.filter((x) => x.status !== "cancelled" && laneKey(x) === l.key).length }));
-  const laneShown = d.tasks.filter((x) => (lane === "open" ? x.status !== "done" : laneKey(x) === lane));
+  const laneShown = d.tasks.filter((x) => (lane === "all" ? x.status !== "done" : laneKey(x) === lane));
   /** Moves a task into an own column: state and date by the column's kind, then the column is stored. */
   const moveToColumn = async (task: TaskRow, col: TaskColumn) => {
     const drop = dropInto(task, col, placed, todayIso);
