@@ -1,6 +1,7 @@
 import { FlexWidget, ListWidget, SvgWidget, TextWidget } from "react-native-android-widget";
 import type { ColorProp, TextWidgetStyle, WidgetRepresentation } from "react-native-android-widget";
 import { t, tn, tx } from "../i18n";
+import { energyStep } from "../data/daily";
 import type { EntryKind } from "../data/mock";
 import { alpha } from "../theme/color";
 import { createTheme, type TagTone, type Theme, type ThemeName } from "../theme/tokens";
@@ -372,13 +373,13 @@ function Checkin({ p, model, height }: { p: Palette; model: CheckinModel | null;
       </Frame>
     );
   const box = (n: number) => {
-    const on = model.energy != null && n <= model.energy;
+    const on = n <= (energyStep(model.energy) ?? 0);
     return (
       <FlexWidget
         key={n}
         clickAction={CLICK.energy}
-        clickActionData={{ n }}
-        accessibilityLabel={t("Energy {n} of 10", { n })}
+        clickActionData={{ n: n * 2 }}
+        accessibilityLabel={t("Energy {n} of 5", { n })}
         style={{ flex: 1, height: "match_parent", marginHorizontal: 2, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: on ? p.accent : p.surface }}
       >
         <TextWidget text={String(n)} style={{ fontSize: 12, fontWeight: "700", color: on ? p.onAccent : p.muted }} />
@@ -390,7 +391,7 @@ function Checkin({ p, model, height }: { p: Palette; model: CheckinModel | null;
       <FlexWidget clickAction="OPEN_URI" clickActionData={{ uri: tabLink("journal") }} style={{ width: "match_parent", flexDirection: "row", alignItems: "center", paddingBottom: 8, paddingHorizontal: 2 }}>
         <FlexWidget style={{ flex: 1 }}>
           <TextWidget
-            text={model.energy == null ? t("How is your energy today?") : t("Energy today: {n}/10", { n: model.energy })}
+            text={model.energy == null ? t("How is your energy today?") : t("Energy today: {n}/5", { n: energyStep(model.energy)! })}
             maxLines={1}
             truncate="END"
             style={ts(p, { fontSize: 13, fontWeight: "700", color: p.text })}
@@ -403,7 +404,7 @@ function Checkin({ p, model, height }: { p: Palette; model: CheckinModel | null;
           </FlexWidget>
         )}
       </FlexWidget>
-      <FlexWidget style={{ width: "match_parent", height: tall ? 36 : "match_parent", flex: tall ? 0 : 1, flexDirection: "row" }}>{Array.from({ length: 10 }, (_, i) => box(i + 1))}</FlexWidget>
+      <FlexWidget style={{ width: "match_parent", height: tall ? 36 : "match_parent", flex: tall ? 0 : 1, flexDirection: "row" }}>{[1, 2, 3, 4, 5].map(box)}</FlexWidget>
       {tall && (
         <FlexWidget clickAction="OPEN_URI" clickActionData={{ uri: tabLink("journal") }} style={{ width: "match_parent", flex: 1, flexDirection: "row", alignItems: "flex-end", paddingTop: 10 }}>
           {model.week.map((d) => (

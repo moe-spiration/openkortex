@@ -102,7 +102,7 @@ export function InboxRuhe() {
             <View style={{ paddingTop: 14 }}>
               <Icon name="inbox" size={18} color={th.t3} />
             </View>
-            <View style={[{ flex: 1, minWidth: 0, paddingTop: 12, paddingBottom: 12, paddingRight: PAD, gap: 6 }, i ? { borderTopWidth: 1, borderTopColor: th.hair } : null]}>
+            <View style={[{ flex: 1, minWidth: 0, paddingTop: 12, paddingBottom: 12, marginRight: PAD, gap: 6 }, i ? { borderTopWidth: 1, borderTopColor: th.hair } : null]}>
               <RPress flat onPress={() => a.openEntry(r.id)} onLongPress={e ? () => act.openMenu(e) : undefined} accessibilityLabel={r.title} style={{ gap: 4 }}>
                 <RText step="rowTitle" numberOfLines={2}>
                   {r.title}

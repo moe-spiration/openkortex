@@ -28,7 +28,7 @@ export function TasksRuhe() {
   const { a, d, now, text, setText, editId, open, projects, projectTitle, patch, exportMenu, toggle, add, lane, setLane, lanes, laneShown: shown } = m;
   const { ticked, tickLater } = useTickLater();
   const chips = [
-    { key: "open", label: t("All open"), count: open, on: lane === "open", onPress: () => setLane("open") },
+    { key: "all", label: t("All open"), count: open, on: lane === "all", onPress: () => setLane("all") },
     ...lanes
       // Own columns always show; the fixed lanes only while they hold something (or are picked).
       .filter((l) => l.column || l.count > 0 || lane === l.key)
@@ -73,7 +73,7 @@ export function TasksRuhe() {
                 <View style={{ paddingTop: 16 }}>
                   <RTaskCheck done={done} label={task.title} onPress={flip} />
                 </View>
-                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", gap: 12, paddingVertical: 14, paddingRight: PAD, borderTopWidth: 1, borderTopColor: th.hair }}>
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", gap: 12, paddingVertical: 14, marginRight: PAD, borderTopWidth: 1, borderTopColor: th.hair }}>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <RText step="rowTitle" weight={400} color={done ? th.t3 : th.t1} numberOfLines={2}>
                       {task.title}
@@ -141,8 +141,8 @@ export function TasksRuhe() {
       {!shown.length && (
         <EmptyState
           icon="checkCircle"
-          pic={lane === "open" ? "stack" : "search"}
-          title={lane === "open" ? t("No open tasks.") : t("Nothing in “{stage}”.", { stage: laneLabel })}
+          pic={lane === "all" ? "stack" : "search"}
+          title={lane === "all" ? t("No open tasks.") : t("Nothing in “{stage}”.", { stage: laneLabel })}
           help={t("New tasks come from your notes and meetings, or from what you capture.")}
         />
       )}

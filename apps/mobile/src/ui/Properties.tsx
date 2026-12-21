@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import type { ReactNode } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { fieldLabel, metadataFields, statusLabel, typeDefinition, typeStatuses } from "@kortex/db/type-registry";
+import { energyStep } from "../data/daily";
 import { metaLink, metaValue } from "../data/meta";
 import { typeLabel } from "../data/live";
 import { useApp } from "../state/AppState";
@@ -136,7 +137,7 @@ export interface PropRow {
 /**
  * Ruhe Eigenschaften (mockup "Eigenschaften"): a quiet key/value list, label column 112 in t3, value in t1, no
  * lines and no boxes. `base` rows (type, date, folder, source) come first; with an `id` the registry part follows:
- * status as chips, rating as five stars (0–10, 2 per star) and the typed fields. Energy stays a 1–10 value.
+ * status as chips, rating as five stars (0–10, 2 per star) and the typed fields. Energy reads as five steps.
  */
 export function PropertiesRuhe({ base, id, type, meta }: { base: PropRow[]; id?: string; type?: string; meta?: Record<string, unknown> }) {
   const th = useTheme();
@@ -153,8 +154,8 @@ export function PropertiesRuhe({ base, id, type, meta }: { base: PropRow[]; id?:
   const set = (patch: Record<string, unknown>, ok: string) => id && void d.patchMeta(id, patch).then((err) => a.say(err ?? ok));
   const rows: PropRow[] = [
     ...base,
-    ...(energy != null && !fields.includes("energy") ? [{ label: t("Energy"), value: t("{n} of 10", { n: energy }) }] : []),
-    ...fields.map((f) => ({ label: fieldLabel(f), value: f === "energy" && typeof m[f] === "number" ? t("{n} of 10", { n: m[f] as number }) : metaValue(m[f]), link: metaLink(f, m[f]) })),
+    ...(energy != null && !fields.includes("energy") ? [{ label: t("Energy"), value: t("{n} of 5", { n: energyStep(energy)! }) }] : []),
+    ...fields.map((f) => ({ label: fieldLabel(f), value: f === "energy" && typeof m[f] === "number" ? t("{n} of 5", { n: energyStep(m[f] as number)! }) : metaValue(m[f]), link: metaLink(f, m[f]) })),
   ];
   const line = (label: string, value: ReactNode, key: string, onPress?: () => void) => (
     <Pressable key={key} disabled={!onPress} accessibilityRole={onPress ? "link" : undefined} onPress={onPress} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, minHeight: 36, paddingVertical: 8, paddingHorizontal: 20 }}>

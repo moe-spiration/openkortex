@@ -133,7 +133,7 @@ export const FONT = {
   sans400: "Geist_400Regular",
   sans500: "Geist_500Medium",
   sans600: "Geist_600SemiBold",
-  /** Ruhe page titles (30/700). Loaded at runtime with useFonts (app/_layout.tsx), no config plugin. */
+  /** Vivid page titles (30/700). Loaded at runtime with useFonts (app/_layout.tsx), no config plugin. */
   sans700: "Geist_700Bold",
   /** Typography v2: no serif. Alias of sans600 so legacy `display` text renders in Geist. */
   display: "Geist_300Light",
@@ -290,7 +290,7 @@ export interface RuheStep {
 
 /** Type steps (section 3). Max three sizes per screen outside titles. */
 export const RUHE_TYPE = {
-  title: { size: 30, lh: 36, weight: 700, ls: -0.03 },
+  title: { size: 30, lh: 36, weight: 600, ls: -0.03 },
   titleDetail: { size: 24, lh: 29, weight: 600, ls: -0.025 },
   titleCard: { size: 17, lh: 22, weight: 500, ls: -0.02 },
   label: { size: 13, lh: 18, weight: 500, ls: 0 },

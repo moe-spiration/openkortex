@@ -114,7 +114,7 @@ export const TABBAR = { bottom: 18, height: 64 } as const;
 /** Ruhe: four tabs in a floating glass pill; capture is the round button to its right (see Capture.tsx `Orb`). */
 const RUHE_TABS: { key: string; path: string; label: string; icon: IconName; also?: string[] }[] = [
   { key: "home", path: "/", label: msg("Today"), icon: "home", also: ["/journal", "/life", "/tasks", "/inbox"] },
-  { key: "entries", path: "/entries", label: msg("Entries"), icon: "library" },
+  { key: "entries", path: "/entries", label: msg("Library"), icon: "library" },
   { key: "search", path: "/entries", label: msg("Search"), icon: "search" },
   { key: "agent", path: "/agent", label: "Agent", icon: "sparkles", also: ["/ask"] },
 ];

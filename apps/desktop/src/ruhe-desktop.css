@@ -114,7 +114,7 @@
     outline-offset: 2px;
   }
 
-  /* The one red action. */
+  /* The one red action: tinted like every active state, the red dot of the recording stays the loudest mark. */
   .kxd-mb-end,
   .kxd-mb-danger {
     height: 30px;
@@ -122,13 +122,13 @@
     padding: 0 14px;
     border: 0;
     border-radius: 15px;
-    background: var(--status-urgent);
-    color: #ffffff;
+    background: color-mix(in oklch, var(--status-urgent) 16%, transparent);
+    color: var(--status-urgent-text);
     font: 600 calc(13px * var(--kx-fs, 1)) / 1 var(--font-sans);
     cursor: pointer;
   }
   .kxd-mb-end:hover,
-  .kxd-mb-danger:hover { filter: brightness(1.08); }
+  .kxd-mb-danger:hover { background: color-mix(in oklch, var(--status-urgent) 26%, transparent); }
   /* Neutral action ("Aufnahme starten", "Öffnen", "Weiter aufnehmen"). */
   .kxd-mb-act {
     height: 30px;
@@ -669,12 +669,12 @@
     padding: 0 14px;
     border: 0;
     border-radius: 16px;
-    background: var(--status-urgent);
-    color: #ffffff;
+    background: color-mix(in oklch, var(--status-urgent) 16%, transparent);
+    color: var(--status-urgent-text);
     font: 600 calc(13px * var(--kx-fs, 1)) / 1 var(--font-sans);
     cursor: pointer;
   }
-  .kxd-nw-stop:hover { filter: brightness(1.08); }
+  .kxd-nw-stop:hover { background: color-mix(in oklch, var(--status-urgent) 26%, transparent); }
 
   /* Main window (bundled page and preview): the one titlebar, flat, no accent glow. */
   .kx-window.kxd-main { background-image: none; }

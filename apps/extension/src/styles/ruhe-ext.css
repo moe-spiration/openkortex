@@ -112,8 +112,8 @@
   color: var(--t1);
   box-shadow: none;
 }
-[data-look="ruhe"] .kx-root [role="tablist"]:not(.kx-sp-views),
-.kx-root[data-look="ruhe"] [role="tablist"]:not(.kx-sp-views) {
+[data-look="ruhe"] .kx-root [role="tablist"]:not(.kx-sp-views, .rx-views),
+.kx-root[data-look="ruhe"] [role="tablist"]:not(.kx-sp-views, .rx-views) {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--hair);
 }

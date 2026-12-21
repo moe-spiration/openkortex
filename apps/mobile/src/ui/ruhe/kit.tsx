@@ -204,7 +204,7 @@ export function RButtonRow({ children, style }: { children: ReactNode; style?: S
 }
 
 /** Icon button 40 round (header actions): icon 18 t2, active accentSoft + accentInk. Touch target 44 through hitSlop. */
-export function RIconButton({ icon, label, onPress, on, color, size = 40 }: { icon: IconName; label: string; onPress: () => void; on?: boolean; color?: string; size?: number }) {
+export function RIconButton({ icon, label, onPress, on, dot, color, size = 40 }: { icon: IconName; label: string; onPress: () => void; on?: boolean; /** Something new waits behind it. */ dot?: boolean; color?: string; size?: number }) {
   const th = useTheme();
   const [play, fire] = useGesturePlay();
   return (
@@ -220,6 +220,7 @@ export function RIconButton({ icon, label, onPress, on, color, size = 40 }: { ic
       style={({ pressed }) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: on ? th.accentSoft : pressed ? alpha(th.t1, 0.05) : "transparent" })}
     >
       <Icon name={icon} size={18} play={play} color={on ? th.accentInk : (color ?? th.t2)} />
+      {dot && <View style={{ position: "absolute", top: size / 2 - 10, right: size / 2 - 10, width: 6, height: 6, borderRadius: 3, backgroundColor: th.accent }} />}
     </Pressable>
   );
 }
@@ -250,10 +251,11 @@ export interface RAction {
   label: string;
   onPress: () => void;
   on?: boolean;
+  dot?: boolean;
 }
 
 /**
- * Ortsleiste (pattern A, large-title page): optional eyebrow (date) 2 above the title, title 30/700/-0.03em on the
+ * Ortsleiste (pattern A, large-title page): optional eyebrow (date) 2 above the title, title 30/600/-0.03em on the
  * left, at most two icon actions (40 round) and an optional trailing node (avatar) on the right. Block padding
  * 6 / 20 / 10. No strip, no blur, no line: it scrolls with the content. The title never wraps next to actions
  * (one line, shrinks); segments belong in the Sichtleiste below, never beside the title.
@@ -274,7 +276,7 @@ export function RuheLocBar({ eyebrow, title, actions, trailing, style }: { eyebr
         </RText>
         {right && (
           <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, marginRight: -10 }}>
-            {actions?.slice(0, 2).map((a) => <RIconButton key={a.label} icon={a.icon} label={a.label} on={a.on} onPress={a.onPress} />)}
+            {actions?.slice(0, 2).map((a) => <RIconButton key={a.label} icon={a.icon} label={a.label} on={a.on} dot={a.dot} onPress={a.onPress} />)}
             {trailing}
           </View>
         )}
@@ -340,7 +342,7 @@ export function DetailHeader({
         </Pressable>
         <View style={{ flex: 1 }} />
         <View style={{ flexDirection: "row", marginRight: -4 }}>
-          {actions?.slice(0, 2).map((a) => <RIconButton key={a.label} icon={a.icon} label={a.label} on={a.on} onPress={a.onPress} />)}
+          {actions?.slice(0, 2).map((a) => <RIconButton key={a.label} icon={a.icon} label={a.label} on={a.on} dot={a.dot} onPress={a.onPress} />)}
         </View>
       </View>
       <View style={{ paddingTop: RUHE_SPACE.headTop, paddingHorizontal: PAGE, paddingBottom: RUHE_SPACE.headBottom }}>
@@ -874,7 +876,7 @@ export function RTaskCheck({ done, onPress, label }: { done: boolean; onPress: (
   const drawStyle = useAnimatedStyle(() => ({ width: 12 * draw.value }));
   return (
     <Pressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: done }} hitSlop={12} onPress={onPress}>
-      <Animated.View style={[{ width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: done ? th.accent : "transparent" }, done ? null : ({ boxShadow: `inset 0 0 0 1.4px ${th.t4}` } as ViewStyle), popStyle]}>
+      <Animated.View style={[{ width: 20, height: 20, marginHorizontal: -1 /* text starts where it does next to 18 px icons */, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: done ? th.accent : "transparent" }, done ? null : ({ boxShadow: `inset 0 0 0 1.4px ${th.t4}` } as ViewStyle), popStyle]}>
         {done && (
           <View style={{ width: 12, height: 12 }}>
             <Animated.View style={[{ height: 12, overflow: "hidden" }, drawStyle]}>

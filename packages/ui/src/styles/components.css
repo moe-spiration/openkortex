@@ -451,7 +451,7 @@
   /* ================= Empty state, skeleton ================= */
   .kx-empty { display: grid; justify-items: center; align-content: center; gap: 10px; padding: 40px 24px; text-align: center; border-radius: var(--radius-2xl); }
   .kx-empty h4 { margin: 4px 0 0; font-size: calc(15px * var(--kx-fs, 1)); line-height: 1.7; font-weight: 500; }
-  .kx-empty p { margin: 0; max-width: 340px; font-size: calc(13px * var(--kx-fs, 1)); line-height: 1.4; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); }
+  .kx-empty p { margin: 0; text-wrap: balance; max-width: 340px; font-size: calc(13px * var(--kx-fs, 1)); line-height: 1.4; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); }
   .kx-skel { border-radius: var(--radius-lg); background: color-mix(in srgb, var(--text-muted) 16%, transparent); animation: kx-pulse-bg 1.4s ease-in-out infinite; }
 
   /* ================= AI: copilot, footbar ================= */

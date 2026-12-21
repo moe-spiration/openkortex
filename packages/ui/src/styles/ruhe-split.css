@@ -154,8 +154,6 @@
     html[data-look="ruhe"] :is(.kx-orbit-attach, .kx-orbit-seg-label, .kx-orbit-rec-hint, .kx-orbit-discard) { display: none; }
     html[data-look="ruhe"] .kx-orbit-opt .kx-orbit-optwrap:not(:last-child) { display: none; }
   }
-  /* While an agent job chip floats above the bar, the views keep that much more room at their end. */
-  .kx-main-window:has(.kx-orbit-dockwrap) [data-view-host] > * { --kx-footbar-safe: 132px; }
 
   /* ---------- Hashtags ---------- */
   /* The five-column table keeps tag, count and trend when the page is narrow (as on a phone); share and objects fold away. */

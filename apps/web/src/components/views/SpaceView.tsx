@@ -626,9 +626,11 @@ export function SpaceView(p: SpaceViewProps) {
             art={p.emptyArt}
             actions={
               p.emptyActions !== undefined ? p.emptyActions ?? undefined : <>
-                <Link href={p.resetHref} className="kx-btn kx-btn--secondary kx-btn--sm">
-                  {t("Reset filters")}
-                </Link>
+                {!!p.filters?.length && (
+                  <Link href={p.resetHref} className="kx-btn kx-btn--secondary kx-btn--sm">
+                    {t("Reset filters")}
+                  </Link>
+                )}
                 <button
                   type="button"
                   className="kx-btn kx-btn--primary kx-btn--sm"
@@ -643,7 +645,9 @@ export function SpaceView(p: SpaceViewProps) {
             }
           >
             {p.emptyText ??
-              t("There are no entries yet for this combination of space, folder and hashtag. Kortex fills the space automatically as soon as something fitting comes in.")}
+              (p.filters?.length
+                ? t("There are no entries yet for this combination of space, folder and hashtag. Kortex fills the space automatically as soon as something fitting comes in.")
+                : t("Kortex fills this place as soon as something fitting comes in."))}
           </EmptyState>
         </div>
       )}

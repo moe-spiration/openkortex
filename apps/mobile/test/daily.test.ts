@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCheckin, seedCheckin, streakOf, toDailyMarkdown, topTasks } from "../src/data/daily";
+import { energyStep, parseCheckin, seedCheckin, streakOf, toDailyMarkdown, topTasks } from "../src/data/daily";
 
 const tasks = [
   { id: "a", title: "Später", status: "open", due_date: null, priority: "low" as const },
@@ -68,4 +68,8 @@ describe("settings", () => {
     expect(rows.find((r) => r.task === "vision_ocr")!.value).toBe("OpenRouter · gemini-x");
     expect(rows).toHaveLength(8);
   });
+});
+
+it("shows the stored energy (1-10) as five steps, like the web", () => {
+  expect([null, 1, 2, 7, 10].map(energyStep)).toEqual([null, 1, 1, 4, 5]);
 });
